@@ -686,6 +686,8 @@ function qestCarry(q){ q=q||{}; const o={}; ["fullName","dob","email","phone","c
   if(S.prac) startPractitioner();
   else {
     // If Dawn already made a record for this email (forms, reports, plans), it becomes this client's portal record.
+    // Dawn may have changed this client's email since they last signed in: use the current one, not the saved session's.
+    try{ const { data:fresh } = await SB.auth.getUser(); if(fresh?.user?.email && fresh.user.email!==S.myEmail){ S.myEmail=fresh.user.email; try{ await SB.auth.refreshSession(); }catch(e){} } }catch(e){ console.warn(e); }
     try{ const { error } = await SB.rpc("claim_portal_record"); if(error) console.warn(error); }catch(e){ console.warn(e); }
     try{ await DB.doc("clients/"+S.me).update({email:S.myEmail, lastSeen:new Date().toISOString()}); }catch(e){ console.warn(e); }
     startClient();
@@ -2796,8 +2798,10 @@ function detailsPane(id,c){
       <label class="field"><span>Next scan due (drops finish)</span><input id="d-next" type="date" value="${esc(c.nextVisit||"")}"></label>
       <label class="check" style="align-self:end"><input type="checkbox" id="d-zoom" ${c.zoomClient?"checked":""}><span>Usually has a Zoom consult with their scan <span class="small muted">(scan reminders invite them to set up the call)</span></span></label>
       ${famRole(id).fam?`<label class="check" style="align-self:end"><input type="checkbox" id="d-holder" ${famRole(id).holder?"checked":""}><span>Main person on this sign-in <span class="small muted">(emails speak to them directly; family members are mentioned by name)</span></span></label>`:""}
-      ${mine ? `<label class="field"><span>Email they'll sign in with</span><input id="d-email" type="email" inputmode="email" value="${esc(c.email || clientEmail(id))}" placeholder="name@example.com"></label>` : ""}
+      <label class="field"><span>${mine?"Email they'll sign in with":"Email they sign in with"}</span><input id="d-email" type="email" inputmode="email" value="${esc(c.email || clientEmail(id))}" placeholder="name@example.com"></label>
     </div>
+    ${mine ? "" : (()=>{ const base=id.split("~")[0], fam=Object.keys(S.clients).filter(x=>x!==id && (x===base||x.startsWith(base+"~"))).map(clientName);
+      return `<p class="small muted">Changed their email? Type the new one and press Save details. Their portal sign-in moves to the new address and everything stays with them${fam.length?`, including ${esc(fam.join(", "))} on the same sign-in`:""}. From then on they sign in with the new email.</p>`; })()}
     <div class="row"><button type="button" class="primary" data-act="savedetails">Save details</button></div>
     ${c.nextVisit ? (()=>{ const sent=(c.reminders||{})[c.nextVisit]||{}; const st=k=>sent[k]?`sent ${esc(fmtDate(sent[k]))}`:"not sent yet";
       return `<div class="small muted stack" style="gap:6px"><span>Scan reminders for ${esc(fmtDate(c.nextVisit))}: week before ${st("week")} · drops finished ${st("day")}. They appear at the top of your client list when due.</span>
@@ -3176,7 +3180,13 @@ function bindClients(){
       else if(act==="saveintake"){ const intake = readIntake("pi"); a.disabled=true; await S.db.doc("clients/"+S.sel).update({intake, intakeStatus: $("#pi-submitted").checked?"submitted":"draft", intakeUpdatedAt:new Date().toISOString()}); toast("Intake saved"); }
       else if(act==="saveqest"){ const qest = readIntake("ps", QEST); if(S.clients[S.sel]?.qest?.photoOnFile) qest.photoOnFile=true; if(qest.delivery===IMPRINT_REMOTE && S.imprintFor===S.sel && S.imprint) qest.imprintPic=`Uploaded ${fmtDate(S.imprintAt)}`; a.disabled=true; const done=$("#ps-submitted").checked, was=S.clients[S.sel]||{}, nowIso=new Date().toISOString(); await S.db.doc("clients/"+S.sel).update({qest, qestStatus: done?"submitted":"draft", qestUpdatedAt:nowIso, ...(done && was.qestStatus!=="submitted" ? {qestCompletedAt:nowIso} : {})}); toast("Qest4 form saved"); }
       else if(act==="savenotes"){ a.disabled=true; await S.db.doc("notes/"+S.sel).set({text:$("#notesBox").value, updatedAt:new Date().toISOString()}); a.disabled=false; toast("Notes saved"); }
-      else if(act==="savedetails"){ const patch={name:$("#d-name").value.trim()}; const dn=$("#d-next"); if(dn) patch.nextVisit=dn.value||""; const dz=$("#d-zoom"); if(dz) patch.zoomClient=dz.checked; const dh=$("#d-holder"); if(dh){ patch.accountHolder=dh.checked; if(dh.checked){ const base=S.sel.split("~")[0]; for(const x of Object.keys(S.clients)) if(x!==S.sel && (x===base||x.startsWith(base+"~")) && S.clients[x].accountHolder) await S.db.doc("clients/"+x).update({accountHolder:false}); } } const de=$("#d-email"); if(de){ const v=de.value.trim(); if(v && !/^\S+@\S+\.\S+$/.test(v)){ toast("That email doesn't look right"); return; } patch.email=v; } await S.db.doc("clients/"+S.sel).update(patch); toast("Details saved"); }
+      else if(act==="savedetails"){ const patch={name:$("#d-name").value.trim()}; const dn=$("#d-next"); if(dn) patch.nextVisit=dn.value||""; const dz=$("#d-zoom"); if(dz) patch.zoomClient=dz.checked; const dh=$("#d-holder"); if(dh){ patch.accountHolder=dh.checked; if(dh.checked){ const base=S.sel.split("~")[0]; for(const x of Object.keys(S.clients)) if(x!==S.sel && (x===base||x.startsWith(base+"~")) && S.clients[x].accountHolder) await S.db.doc("clients/"+x).update({accountHolder:false}); } } const de=$("#d-email"); let movedTo=""; if(de){ const v=de.value.trim(); if(v && !/^\S+@\S+\.\S+$/.test(v)){ toast("That email doesn't look right"); return; }
+          if(S.sel.startsWith("c-")) patch.email=v;
+          else if(v.toLowerCase()!==clientEmail(S.sel).trim().toLowerCase()){ if(!v){ toast("A client who signs in needs an email"); return; }
+            a.disabled=true; const { error } = await SB.rpc("admin_change_client_email", { client_id: S.sel, new_email: v }); a.disabled=false;
+            if(error){ console.warn(error); const m=String(error.message||""); toast(/does not exist|Could not find the function/i.test(m) ? "Changing a sign-in email needs a one-time Supabase step (change-email.sql)." : (m && m!=="not allowed" ? m : "The email didn't change. Please try again.")); return; }
+            movedTo=v.toLowerCase(); } }
+        await S.db.doc("clients/"+S.sel).update(patch); toast(movedTo?`Saved. They now sign in with ${movedTo}.`:"Details saved"); }
       else if(act==="askmerge"){ const to=$("#mergeTo")?.value; if(!to){ toast("Choose a portal account first"); return; } S.confirmMerge={from:S.sel, to}; renderClients(); }
       else if(act==="askfamily"){ const to=$("#mergeTo")?.value; if(!to){ toast("Choose a portal account first"); return; } S.confirmMerge={from:S.sel, to, family:true}; renderClients(); }
       else if(act==="addfamily"){ const cm=S.confirmMerge; if(!cm || cm.from!==S.sel || !cm.family) return; a.disabled=true;
@@ -5183,7 +5193,7 @@ function renderClient(){
         ${qestIn ? `<div class="notice">${S.myRec?.qestDraft?"You've started your form for your next scan. Pick up where you left off.":"New form for your next scan. Your details are filled in; please answer the rest for how you are now."}</div>` : ""}
         ${photoBlock("cp", S.myPhoto, true, true, true)}
         ${S.myPhoto ? "" : `<label class="check" style="margin-top:-4px"><input type="checkbox" id="cs-photoOnFile" ${S.myRec?.qest?.photoOnFile?"checked":""}><span>I'm a returning client. Please use the photo Dawn already has on file.</span></label>`}
-        ${intakeForm(qestIn ? (S.myRec?.qestDraft || qestCarry(S.myRec?.qest)) : (S.myRec?.qest || (S.myRec?.name ? {fullName:S.myRec.name, email:S.myEmail} : {})), "cs", false, QEST)}
+        ${intakeForm(qestIn ? (S.myRec?.qestDraft || {...qestCarry(S.myRec?.qest), ...(S.myEmail?{email:S.myEmail}:{})}) : (S.myRec?.qest || (S.myRec?.name ? {fullName:S.myRec.name, email:S.myEmail} : {})), "cs", false, QEST)}
         <div class="row"><button type="button" data-act="qdraft">Save and finish later</button><button type="button" class="primary" data-act="qsubmit">Send to Dawn</button></div>`}
       </div>`;
     } else if(S.form==="followup"){
