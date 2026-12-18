@@ -323,7 +323,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
 const fmtDate = d => { if(!d) return ""; const x = new Date(d.length===10 ? d+"T12:00:00" : d); return isNaN(x) ? d : x.toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}); };
-let toastT; function toast(msg){ const t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true,2600); }
+let toastT; function toast(msg, ms){ const t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true,ms||2600); }
 const rid = p => p + Math.random().toString(36).slice(2,10);
 function store(k,v){ try{ v===undefined ? localStorage.removeItem(k) : localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
 function recall(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }
@@ -1029,14 +1029,19 @@ function welcomeMsg(id, email){
   if(email) L.push(emailSign()); else L.push("Warmly,", "Dawn");
   return L.join("\n");
 }
-/* draft invoice made automatically when Dawn books a scan; she reviews it before it's sent */
-async function autoDraftInvoice(cid, a){
+/* draft invoice made automatically when Dawn finishes a scan session (dated the scan day); she reviews it before it's sent */
+function scanDated(v, day){ const due=new Date(day+"T12:00:00"); due.setDate(due.getDate()+DUE_DAYS); v.date=day; v.serviceDate=day; v.due=due.toISOString().slice(0,10); return v; }
+async function autoDraftInvoice(cid, a, day){
   try{
     if(Object.values(S.inv||{}).some(v=>v.apptId===a.id && v.status!=="void")) return;
     // already paid ahead (website order, Square payment) and not yet tied to a scan: link that instead of billing twice
     const recent=Object.entries(S.inv||{}).find(([,v])=>v.clientId===cid && v.status==="sent" && !v.apptId && /scan/i.test((v.items||[]).map(i=>i.desc).join(" ")) && Date.now()-Date.parse(v.createdAt||v.date||0) < 45*864e5);
     if(recent){ await S.db.doc("invoices/"+recent[0]).update({apptId:a.id}); return; }
-    const v=blankInvoice(cid, a); v.auto=true; v.createdAt=v.updatedAt=new Date().toISOString();
+    // a draft already started for this client (by hand, not tied to an appointment) near this scan: use that one
+    const day0=day||a.date, near=v=>Math.abs((Date.parse((v.serviceDate||v.date)+"T12:00:00")-Date.parse(day0+"T12:00:00"))/864e5)<=14;
+    const loose=Object.entries(S.inv||{}).find(([,v])=>v.clientId===cid && v.status==="draft" && !v.apptId && near(v));
+    if(loose){ await S.db.doc("invoices/"+loose[0]).update({apptId:a.id}); S.inv[loose[0]]={...loose[1], apptId:a.id}; return; }
+    const v=blankInvoice(cid, a); if(day) scanDated(v, day); v.auto=true; v.createdAt=v.updatedAt=new Date().toISOString();
     const id=genId(); await S.db.doc("invoices/"+id).set(v); S.inv={...S.inv, [id]:v};
   }catch(e){ console.warn(e); }
 }
@@ -2003,7 +2008,7 @@ function renderHome(){
 
 const autoOn = k => ((S.settings||{}).autoMail||{})[k] !== false;
 function autoMailSection(){
-  const items=[["shipTrack","Tracking number","When you add a tracking number to a shipped treatment, the client gets a message (emailed) with the number and a tracking link."],["autoDraft","Draft invoice when you book a scan","Makes a draft invoice from the client's pricing (Current or RFH Subscriber), their Zoom and imprint or shipping choice, and their standing discount. Nothing is sent: it waits on your Home page under Bills to review. Skipped if they already paid ahead (website order or Square)."],["apptBooked","Appointment booked","When you add a new upcoming scan, consult or follow-up, the client gets a message (emailed) with the date and details, including your note. For a scan it's the \u201cScan scheduled\u201d message."],["portalWelcome","Portal welcome for new clients","When a new client is added (a Square booking, or someone you add with an email), they get the Welcome message with sign-in steps about 10 minutes later. Website orders already get their own welcome."],["reminders","Scan reminders","A week before the next scan, and the day the drops finish (sent each morning)."],["reports","Reports ready","When you share a report with a client."],["plans","Treatment plan ready","When you share a treatment plan."],["welcome","Website order welcome","Next steps and the Qest4 Scan Intake link, right after a website scan order."],["receipts","Square payment receipts","A thank-you receipt as soon as a client pays an invoice online through Square."]];
+  const items=[["shipTrack","Tracking number","When you add a tracking number to a shipped treatment, the client gets a message (emailed) with the number and a tracking link."],["autoDraft","Draft invoice when you finish a scan","When you finish a Scan Session Record, makes a draft invoice dated the scan day (due 3 days later) from the client's pricing (Current or RFH Subscriber), their Zoom and imprint or shipping choice, and their standing discount. Nothing is sent: it waits on your Home page under Bills to review. Skipped if they already paid ahead (website order or Square)."],["apptBooked","Appointment booked","When you add a new upcoming scan, consult or follow-up, the client gets a message (emailed) with the date and details, including your note. For a scan it's the \u201cScan scheduled\u201d message."],["portalWelcome","Portal welcome for new clients","When a new client is added (a Square booking, or someone you add with an email), they get the Welcome message with sign-in steps about 10 minutes later. Website orders already get their own welcome."],["reminders","Scan reminders","A week before the next scan, and the day the drops finish (sent each morning)."],["reports","Reports ready","When you share a report with a client."],["plans","Treatment plan ready","When you share a treatment plan."],["welcome","Website order welcome","Next steps and the Qest4 Scan Intake link, right after a website scan order."],["receipts","Square payment receipts","A thank-you receipt as soon as a client pays an invoice online through Square."]];
   return `<div class="formsec stack" id="auto-set"><h3>Automatic emails</h3>
     <p class="small muted">Sent from portal@dawnspain.com with your signature; replies come to your iCloud. Each one is noted in the client's email history.</p>
     ${items.map(([k,l,h])=>`<label class="check"><input type="checkbox" data-automail="${k}" ${autoOn(k)?"checked":""}><span><b>${l}</b> <span class="small muted">${h}</span></span></label>`).join("")}</div>`;
@@ -3123,7 +3128,7 @@ function bindClients(){
         if(!/^\d{4}-\d{2}-\d{2}$/.test(a.date)){ toast("Choose a date"); return; } if(a.type==="consult" && !a.time){ toast("Choose a time for the call"); return; }
         const list=apptsOf(S.clients[S.sel]).filter(x=>x.id!==a.id); list.push(a); await saveAppts(S.sel, list); S.apptEdit=null;
         const told = ed.isNew ? await apptBookedMsg(S.sel, a) : false;
-        if(ed.isNew && a.type==="scan" && autoOn("autoDraft")) await autoDraftInvoice(S.sel, a); toast(told?"Appointment saved. They'll be emailed in a minute (book any family members for the same day now and they'll be included).":"Appointment saved"); renderClients(); }
+        toast(told?"Appointment saved. They'll be emailed in a minute (book any family members for the same day now and they'll be included).":"Appointment saved"); renderClients(); }
       else if(act==="apdel"){ const id=S.apptEdit.a.id; await saveAppts(S.sel, apptsOf(S.clients[S.sel]).filter(x=>x.id!==id)); S.apptEdit=null; toast("Appointment removed"); renderClients(); }
       else if(act==="msgsend"){ const box=$("#msg-box"), id=S.sel; a.disabled=true; if(await sendMsg(id, "dawn", box.value)){ S.msgDraft={...(S.msgDraft||{}), [id]:""}; box.value=""; box.blur(); toast(S.settings.autoEmail?"Sent, and emailed to them.":"Sent. They'll see it next time they sign in."); render(); } a.disabled=false; }
       else if(act==="msgmail"){ msgHeadsUp(S.sel); }
@@ -3876,7 +3881,15 @@ async function scanFollowThrough(sc){
   if(a && !a.done && d.scanDate<=today()){ a.done=true; if(a.date!==d.scanDate){ a.bookedFor=a.date; a.date=d.scanDate; } d.apptId=a.id; await saveAppts(id, list); }
   // no bill yet for this scan (booked before automatic drafts, or by hand): make the draft now, for review
   if(a && !d.billChecked && S.invLoaded && autoOn("autoDraft")){ d.billChecked=true; S.db.doc(`clients/${id}/scans/${sc.id}`).update({billChecked:true}).catch(()=>{}); }
-  if(a && d.billChecked===true && !d.billMade && S.invLoaded && autoOn("autoDraft") && !Object.values(S.inv||{}).some(v=>v.apptId===a.id && v.status!=="void")){ d.billMade=true; S.db.doc(`clients/${id}/scans/${sc.id}`).update({billMade:true}).catch(()=>{}); await autoDraftInvoice(id, a); if(Object.values(S.inv||{}).some(v=>v.apptId===a.id && v.auto)) toast("A draft bill for this scan is waiting under Bills to review"); }
+  if(a && d.billChecked===true && S.invLoaded && autoOn("autoDraft")){
+    const tied=Object.entries(S.inv||{}).filter(([,v])=>v.apptId===a.id && v.status!=="void");
+    const far=x=>Math.abs((Date.parse((x.serviceDate||x.date)+"T12:00:00")-Date.parse(d.scanDate+"T12:00:00"))/864e5)>7;
+    // a draft made when the scan was booked (before drafts waited for the scan): move its dates to the scan day
+    for(const [iid,v] of tied) if(v.status==="draft" && v.auto && (v.serviceDate!==d.scanDate || v.date!==d.scanDate)){ scanDated(v, d.scanDate); v.updatedAt=new Date().toISOString(); S.db.doc("invoices/"+iid).update({date:v.date, serviceDate:v.serviceDate, due:v.due, updatedAt:v.updatedAt}).catch(()=>{}); }
+    if(!d.billMade && !tied.length){ d.billMade=true; S.db.doc(`clients/${id}/scans/${sc.id}`).update({billMade:true}).catch(()=>{}); await autoDraftInvoice(id, a, d.scanDate); if(Object.values(S.inv||{}).some(v=>v.apptId===a.id && v.auto)) toast("A draft bill for this scan is waiting under Bills to review"); }
+    else if(!d.billMade && !d.billWarned && tied.some(([,v])=>far(v))){ d.billWarned=true; S.db.doc(`clients/${id}/scans/${sc.id}`).update({billWarned:true}).catch(()=>{});
+      const [,v]=tied.find(([,v])=>far(v)); toast(`No draft bill was made: this scan's appointment is already tied to invoice #${v.number||""} from ${fmtDate(v.serviceDate||v.date)}. Check Appointments and Billing for ${clientName(id)}.`, 12000); }
+  }
   const w=parseFloat(d.weeks), st=d.startDate||d.scanDate;
   if(w>0 && st){ const end=new Date(st+"T12:00:00"); end.setDate(end.getDate()+Math.round(w*7)); const e=end.toISOString().slice(0,10);
     if(e>today() && e!==c.nextVisit && (!c.nextVisit || c.nextVisit<e || c.nextVisitFrom===sc.id)){ patch.nextVisit=e; patch.nextVisitFrom=sc.id; } }
