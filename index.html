@@ -1245,7 +1245,7 @@ function clientName(id){
 /* ---------- billing: invoices/<id> = {clientId, number, date, due, items:[{kind,desc,qty,price,sessions,credit}], discount:{label,type,value}, status:"draft"|"sent"|"void", payments:[{id,date,amount,method,note}], note, pay:{...}, apptId} ---------- */
 const BILL_KINDS = {scan:"Qest4 scan", consult:"Consult", imprint:"Remote imprint", remedy:"Remedies", shipping:"Shipping", package:"Prepaid package", other:"Other", discount:"Discount"};
 const lineAmt = i => i.credit ? 0 : (i.kind==="discount" ? -1 : 1) * Math.abs((+i.qty||0)*(+i.price||0));
-const PAY_METHODS = ["Online payment","Venmo","Zelle","Cash App","Other"];
+const PAY_METHODS = ["Online payment","Check","Cash","Venmo","Zelle","Cash App","Other"];
 const money = n => { const v=Math.round((+n||0)*100)/100; return (v<0?"-":"")+"$"+Math.abs(v).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g,","); };
 const r2 = n => Math.round((+n||0)*100)/100;
 function invMath(v){
@@ -1591,10 +1591,17 @@ function invEditor(id, ed, pp){
     <div id="iv-totals" class="row" style="gap:16px"></div>
     <div class="row">
       ${v.status==="sent"?`<button type="button" class="primary" data-act="invsave" data-mode="sent">Save</button>`
-        :`<button type="button" class="primary" data-act="invsave" data-mode="send">Send to client</button><button type="button" data-act="invsave" data-mode="sendmail">Send and email it</button><button type="button" data-act="invsave" data-mode="draft">Save draft</button>`}
+        :`<button type="button" class="primary" data-act="invsave" data-mode="send">Send to client</button><button type="button" data-act="invsave" data-mode="sendmail">Send and email it</button><button type="button" data-act="invsave" data-mode="draft">Save draft</button><button type="button" data-act="invaskpaid" title="They already paid: record it and mark this paid without sending them a bill">Mark as paid (no bill)</button>`}
       <button type="button" data-act="invcancel">Cancel</button><span class="grow"></span>
       ${ed.isNew?"":v.status==="sent"?(S.invConfirm==="void"?`<button type="button" class="danger small" data-act="invvoid">Yes, void it</button>`:`<button type="button" class="ghost small" data-act="invaskvoid">Void invoice</button>`)
         :(S.invConfirm==="del"?`<button type="button" class="danger small" data-act="invdel">Yes, delete</button>`:`<button type="button" class="ghost small" data-act="invaskdel">Delete draft</button>`)}</div>
+    ${v.status!=="sent" && S.invConfirm==="paid"?`<div class="stack" style="gap:8px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)">
+      <b>Already paid</b><p class="small muted" style="margin:0">Records the payment and marks this invoice Paid. No email goes out and it never shows as unpaid in their portal; they'll just see it as paid under Billing.</p>
+      <div class="grid2"><label class="field"><span>Amount received</span><input id="ip-amt" type="number" step="0.01" min="0" value="${esc(invMath(v).bal.toFixed(2))}"></label>
+        <label class="field"><span>Date received</span><input id="ip-date" type="date" value="${esc(today())}"></label>
+        <label class="field"><span>How they paid</span><select id="ip-method">${PAY_METHODS.map(x=>`<option ${x==="Check"?"selected":""}>${x}</option>`).join("")}</select></label>
+        <label class="field"><span>Note (optional)</span><input id="ip-note" placeholder="e.g. check number"></label></div>
+      <div class="row"><button type="button" class="primary" data-act="invpaidsave">Save as paid</button><button type="button" data-act="invpaidcancel">Cancel</button></div></div>`:""}
     <p class="small muted">${v.status==="sent"?"Changes show in their portal right away.":"“Send to client” puts it in their portal under Billing. Drafts are only visible to you."}</p>
   </div>`;
 }
@@ -1628,20 +1635,21 @@ async function nextInvNumber(){
   try{ await S.db.doc("settings/practice").update({billing:{...billSet(), nextNo:n+1}}); }catch(e){ console.warn(e); }
   return n;
 }
-async function saveInvoice(mode){
+async function saveInvoice(mode, payment){
   readInvForm(); const ed=S.invEdit, v={...ed.v};
   v.items=v.items.filter(i=>i.desc || +i.price || i.credit); if(!v.items.length){ toast("Add at least one item"); return; }
   if(v.items.some(i=>i.kind==="package" && !(i.sessions>0))){ toast("Enter how many sessions the package includes"); return; }
   if(!v.number) v.number=await nextInvNumber();
-  if(mode!=="draft" && v.status!=="sent"){ v.status="sent"; v.sentAt=new Date().toISOString();
+  if(mode==="paid" && v.status!=="sent"){ v.status="sent"; v.sentAt=new Date().toISOString(); v.paidNoBill=true; v.payments=[...(v.payments||[]), payment]; if(!v.due) v.due=v.date||today(); }
+  else if(mode!=="draft" && v.status!=="sent"){ v.status="sent"; v.sentAt=new Date().toISOString();
     // a draft sent later: date it today, due DUE_DAYS from now (unless you set a later due date)
     if(v.auto || (v.date||"")<today()){ v.date=today(); const dd=new Date(today()+"T12:00:00"); dd.setDate(dd.getDate()+DUE_DAYS); const ds=dd.toISOString().slice(0,10); if(v.auto || !v.due || v.due<ds) v.due=ds; } }
-  if(v.status==="sent") v.pay=payInfo();
+  if(v.status==="sent" && mode!=="paid") v.pay=payInfo();
   v.updatedAt=new Date().toISOString(); if(!v.createdAt) v.createdAt=v.updatedAt;
   const {id:_x, ...data}=v;
   try{ await S.db.doc("invoices/"+ed.id).set(data); }catch(e){ console.warn(e); toast("That didn't save. Please try again."); return; }
   S.inv={...S.inv, [ed.id]:data}; S.invEdit=null; S.invConfirm=null; S.invOpenId=ed.id;
-  toast(mode==="draft"?"Draft saved":ed.v.status==="sent"?"Invoice updated":"Invoice sent to their portal");
+  toast(mode==="paid"?(invMath(data).bal<=0?"Marked paid. No bill was sent.":"Payment saved. No bill was sent; "+money(invMath(data).bal)+" still open."):mode==="draft"?"Draft saved":ed.v.status==="sent"?"Invoice updated":"Invoice sent to their portal");
   if(mode==="sendmail") await invEmail(data.clientId, data, ed.id);
   renderClients();
 }
@@ -1665,6 +1673,11 @@ async function billingClick(e){
   if(act==="liadd"){ readInvForm(); S.invEdit.v.items.push({kind:"other",desc:"",qty:1,price:0}); renderClients(); document.querySelector("#inv-form [data-li]:last-of-type .li-desc")?.focus(); return true; }
   if(act==="liadddisc"){ readInvForm(); S.invEdit.v.items.push({kind:"discount",desc:"Discount",qty:1,price:0}); renderClients(); const ls=document.querySelectorAll("#inv-form [data-li]"); const last=ls[ls.length-1]; last?.querySelector(".li-desc")?.select(); return true; }
   if(act==="invsave"){ a.disabled=true; await saveInvoice(a.dataset.mode); a.disabled=false; return true; }
+  if(act==="invaskpaid"){ readInvForm(); S.invConfirm="paid"; renderClients(); $("#ip-amt")?.focus(); return true; }
+  if(act==="invpaidcancel"){ readInvForm(); S.invConfirm=null; renderClients(); return true; }
+  if(act==="invpaidsave"){ const amt=r2($("#ip-amt").value); if(!(amt>0)){ toast("Enter the amount received"); return true; }
+    const p={id:genId().slice(0,10), date:$("#ip-date").value||today(), amount:amt, method:$("#ip-method").value, note:$("#ip-note").value.trim()};
+    a.disabled=true; await saveInvoice("paid", p); a.disabled=false; return true; }
   if(act==="invaskvoid"){ readInvForm(); S.invConfirm="void"; renderClients(); return true; }
   if(act==="invaskdel"){ readInvForm(); S.invConfirm="del"; renderClients(); return true; }
   if(act==="invvoid"){ const ed=S.invEdit; const data={...S.inv[ed.id], status:"void", voidedAt:new Date().toISOString()};
