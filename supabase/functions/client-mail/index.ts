@@ -1,7 +1,8 @@
 // Wellness From Within portal: automatic client emails from portal@dawnspain.com (replies go to Dawn's iCloud).
 //   {"path":"clients/<id>/files/<f>"}  → "Your reports are ready" (when Dawn shares a report; once per client per 30 min)
 //   {"path":"clients/<id>/plans/<p>"}  → "Your treatment plan is ready" (when Dawn shares a plan; once per plan)
-//   {"sweep":true}                     → daily: scan reminders (week before, and the day the drops finish)
+//   {"sweep":true}                     → daily: scan reminders (week before, and the day the treatment ends)
+//                                         and homeopathy follow-up reminders (week before, and on the day of hfuNext)
 // Called by the database (client-mail.sql). Everything is checked against the database and marked as sent,
 // so calling it again, or from anywhere else, never sends anything twice or sends anything that isn't due.
 // Each kind can be switched off in the portal: Settings → Automatic emails.
@@ -50,7 +51,7 @@ async function send(cid: string, rec: Rec, to: string, subject: string, text: st
 const signin = (to: string, named: boolean, first: string) => `Sign in with this email address (${to}).${named ? ` Then choose ${first} at the top.` : ""}`;
 
 function reminderZoom(o: Rec, nm: string, hi: string){
-  const dr = o.bottle ? `${o.bottle} drops` : "drops";
+  const dr = o.bottle ? `${o.bottle} treatment` : "treatment";
   const subject = o.kind==="week" ? (o.named?`${nm}'s next scan and consult are coming up`:"Your next scan and consult are coming up")
                                   : (o.named?`Checking in: time for ${nm}'s next scan and consult`:"Checking in: time for your next scan and consult");
   const open = o.kind==="week"
@@ -68,7 +69,7 @@ function reminderZoom(o: Rec, nm: string, hi: string){
   return { subject, text:`${hi}\n\n${open}\n\n${sched}\n\n${form}\n\n${close}\n\n${o.sign}` };
 }
 function reminderText(o: Rec){ // o: {kind, first, named, to, whenLong, formIn, link, phone, sign}
-  const dr = o.bottle ? `${o.bottle} drops` : "drops";
+  const dr = o.bottle ? `${o.bottle} treatment` : "treatment";
   const nm=o.first||"", hi=o.named?`Hi ${o.greet||"there"},`:`Hi ${nm||"there"},`;
   if(o.zoom) return reminderZoom(o, nm, hi);
   const subject = o.kind==="week" ? (o.named?`${nm}'s next Qest4 scan is coming up`:"Your next Qest4 scan is coming up")
@@ -86,7 +87,7 @@ function reminderText(o: Rec){ // o: {kind, first, named, to, whenLong, formIn, 
 }
 
 function reminderGroup(o: Rec){ // o: {kind, people:[{first, holder, formIn, zoom}], greet, to, whenLong, link, phone, sign, bookUrl}
-  const dr = o.bottle ? `${o.bottle} drops` : "drops";
+  const dr = o.bottle ? `${o.bottle} treatment` : "treatment";
   const nm=(p: Rec)=>p.holder?"you":p.first, list=(a: string[])=>a.length<3?a.join(" and "):a.slice(0,-1).join(", ")+" and "+a[a.length-1];
   const ppl=o.people.slice().sort((a,b)=>(b.holder?1:0)-(a.holder?1:0)), hasHolder=ppl.some(p=>p.holder);
   const who=list(ppl.map(nm)), hi=`Hi ${o.greet||"there"},`;
@@ -100,6 +101,24 @@ function reminderGroup(o: Rec){ // o: {kind, people:[{first, holder, formIn, zoo
     : `When you're ready, just fill out a Qest4 Scan Intake (pre-scan form) for ${list(need.map(p=>p.holder?"yourself":p.first))} in your client portal and I'll take it from there:\n${o.link}\nSign in with this email address (${o.to}), ${need.length===1?`then choose ${need[0].first} at the top. Details carry over, so it only takes a few minutes.`:"then choose each name at the top. Details carry over, so it only takes a few minutes each."}${done.length?` (Thank you, I already have the form for ${list(done.map(p=>p.holder?"you":p.first))}.)`:""}`;
   const close = `If now isn't the right time, or you have any questions at all, just reply or text me at ${o.phone}. I'm always glad to hear how you're doing.`;
   return { subject, text:`${hi}\n\n${open}\n\n${zoom}${form}\n\n${close}\n\n${o.sign}` };
+}
+
+// Homeopathy follow-up reminder (c.hfuNext): schedule the consult and fill out the follow-up form
+function hfuText(o: Rec){ // o: {kind:"hweek"|"hday", first, named, greet, pick, to, whenLong, booked, formIn, phone, sign}
+  const nm = o.first || "", hi = o.named ? `Hi ${o.greet || "there"},` : `Hi ${nm || "there"},`, your = o.named ? `${nm}'s` : "your";
+  const subject = o.kind === "hweek" ? (o.named ? `${nm}'s homeopathy follow-up is coming up` : "Your homeopathy follow-up is coming up")
+                                     : (o.named ? `Time for ${nm}'s homeopathy follow-up` : "Time for your homeopathy follow-up");
+  const open = o.kind === "hweek"
+    ? `I hope you've been doing well! It's almost time for ${your} homeopathy follow-up${o.whenLong ? `, around ${o.whenLong}` : ""}, so I wanted to reach out a little ahead of time.`
+    : `I hope you've been doing well! It's time for ${your} homeopathy follow-up, and I'd love to hear how ${o.named ? `${nm} has` : "you've"} been doing.`;
+  const sched = o.booked
+    ? `I'm looking forward to our consult on ${o.booked}.`
+    : `Let's find a time for our consult, by Zoom or by phone. Just reply with a few days and times that work for you, or text me at ${o.phone}, and I'll get you on my schedule.`;
+  const form = o.formIn
+    ? `Thank you for already sending ${o.named ? "the" : "your"} follow-up form. I have everything I need.`
+    : `Before we meet, please fill out ${o.named ? "the" : "your"} homeopathy follow-up form so I can see how ${o.named ? `${nm} has` : "you've"} been doing since we last talked:\nhttps://portal.dawnspain.com/#followup\n${signin(o.to, o.named || o.pick, nm)}\n\nOn the form you can choose a Zoom or phone consult, or send the form on its own if you'd just like me to check in on ${o.named ? "the" : "your"} plan.`;
+  const close = `If you have any questions at all, just reply or text me at ${o.phone}.`;
+  return { subject, text: `${hi}\n\n${open}\n\n${sched}\n\n${form}\n\n${close}\n\n${o.sign}` };
 }
 
 Deno.serve(async (req) => {
@@ -129,9 +148,27 @@ Deno.serve(async (req) => {
 
   // ---- daily sweep: scan reminders ----
   if (body.sweep) {
-    if (!on("reminders")) return Response.json({ ok: true, why: "switched off" });
     const t = nyToday(); let sent = 0;
     const { data: rows } = await db.from("docs").select("id,data").eq("parent", "clients");
+    // ---- homeopathy follow-up reminders ----
+    if (on("hfuReminders")) for (const r of rows || []) {
+      const c: Rec = r.data || {}, nv = c.hfuNext; if (!/^\d{4}-\d{2}-\d{2}$/.test(nv || "")) continue;
+      const d = dayDiff(nv, t), done = (c.hfuReminders || {})[nv] || {};
+      const kind = d <= 0 && d >= -2 && !done.hday ? "hday" : d >= 1 && d <= 7 && !done.hweek && !done.hday ? "hweek" : "";
+      if (!kind) continue;
+      const cut = new Date(nv + "T12:00:00Z"); cut.setUTCDate(cut.getUTCDate() - 21);
+      const formIn = (c.followupSubmittedAt || "") >= cut.toISOString();
+      const bk = (Array.isArray(c.appointments) ? c.appointments : []).filter((a: Rec) => a.type === "consult" && a.date >= t).sort((a: Rec, b: Rec) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")))[0];
+      if (kind === "hday" && formIn && bk) { await merge("clients/" + r.id, { hfuReminders: { ...(c.hfuReminders || {}), [nv]: { ...done, hday: "skipped" } } }); continue; }
+      const w = await who(r.id); if (!w.to) continue;
+      const booked = bk ? `${fmtDate(bk.date)}${bk.time ? " at " + (() => { const [h, m] = String(bk.time).split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"} Eastern`; })() : ""}` : "";
+      const { subject, text } = hfuText({ kind, first: w.first, named: w.named, greet: w.greet, pick: w.pick, to: w.to, whenLong: fmtDate(nv), booked, formIn, phone: PHONE, sign: SIGN });
+      try { const at = await send(r.id, c, w.to, subject, text, kind);
+        const rec = (await get("clients/" + r.id)) || c; const all = { ...(rec.hfuReminders || {}) }; all[nv] = { ...(all[nv] || {}), [kind]: at };
+        await merge("clients/" + r.id, { hfuReminders: all }); sent++;
+      } catch (e) { console.error("follow-up reminder failed", r.id, (e as Error)?.message); }
+    }
+    if (!on("reminders")) return Response.json({ ok: true, sent, why: "scan reminders switched off" });
     // 1. who is due today
     const due: Rec[] = [];
     // each bottle (nextVisit plus any in c.bottles) has its own finish date and reminders

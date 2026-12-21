@@ -455,7 +455,10 @@ const QEST = [
 ];
 
 
+const FU_HOW = ["Zoom consult","Phone consult","Follow-up form only (no consult)"];
 const FOLLOWUP = [
+  {sec:"How would you like to follow up?", note:"Choose a consult, or send this form on its own if you have a quick question, would like a suggestion for something acute, or just want to update Dawn between appointments.", fields:[
+    {id:"fuHow",label:"Follow up by",type:"choice",req:true,options:FU_HOW}]},
   {sec:"About you", fields:[
     {id:"fullName",label:"Full name",type:"text",req:true},
     {id:"lastVisit",label:"About when was your last visit?",type:"text"}]},
@@ -490,8 +493,8 @@ const QEST_FU = [
     {id:"mood",label:"Mood (1 = very low, 10 = great)",type:"scale"},
     {id:"stress",label:"Stress (1 = very calm, 10 = very stressed)",type:"scale"}]},
   {sec:"Since your last scan", note:"Short answers are fine.", fields:[
-    {id:"changes",label:"What changes have you noticed since starting your drops?",type:"textarea",wide:true,hint:"Better, worse, different, or anything you've noticed"},
-    {id:"drops",label:"How is taking your drops going? Any doses missed?",type:"textarea",wide:true},
+    {id:"changes",label:"What changes have you noticed since starting your treatment?",type:"textarea",wide:true,hint:"Better, worse, different, or anything you've noticed"},
+    {id:"drops",label:"How is your treatment going? Any doses missed?",type:"textarea",wide:true},
     {id:"newThings",label:"Anything new: symptoms, stress, big events, or new medications or supplements?",type:"textarea",wide:true},
     {id:"questions",label:"Questions or anything else for Dawn",type:"textarea",wide:true}]}
 ];
@@ -778,7 +781,7 @@ function remindersPanel(){
   const due=remindersDue(); if(!due.length) return "";
   return `<details class="hist" ${autoOn("reminders")?"":"open"}><summary>${autoOn("reminders")?`Scan reminders due (${due.length}) · go out automatically tomorrow morning`:`Scan reminders to send (${due.length})`}</summary><div class="stack" style="gap:8px;margin-top:8px">
     ${due.map(({id,kind,nv,bottle})=>{ const c=S.clients[id]; return `<div class="row" style="gap:6px;align-items:center">
-      <div class="grow" style="min-width:0"><b>${esc(clientName(id))}</b><div class="small muted">${kind==="week"?"Week before":"Drops finished"}${bottle?` · ${esc(bottle)}`:""} · ${esc(fmtDate(nv))}${scanFormIn(c, nv)?' · <span class="chip ok">Form in</span>':""}</div></div>
+      <div class="grow" style="min-width:0"><b>${esc(clientName(id))}</b><div class="small muted">${kind==="week"?"Week before":"Treatment finished"}${bottle?` · ${esc(bottle)}`:""} · ${esc(fmtDate(nv))}${scanFormIn(c, nv)?' · <span class="chip ok">Form in</span>':""}</div></div>
       <button type="button" class="small" data-remind="${esc(id)}" data-kind="${kind}" data-date="${esc(nv)}" title="Opens the email in your Mail app">Send</button>
       <button type="button" class="ghost small" data-remskip="${esc(id)}" data-kind="${kind}" data-date="${esc(nv)}">Skip</button></div>`; }).join("")}
   </div></details>`;
@@ -801,7 +804,7 @@ function famRole(id){
   return {fam:true, holder:h===id, holderFirst:h?clientFirst(h):""};
 }
 function reminderZoom(o, nm, hi){
-  const dr = o.bottle ? `${o.bottle} drops` : "drops";
+  const dr = o.bottle ? `${o.bottle} treatment` : "treatment";
   const subject = o.kind==="week" ? (o.named?`${nm}'s next scan and consult are coming up`:"Your next scan and consult are coming up")
                                   : (o.named?`Checking in: time for ${nm}'s next scan and consult`:"Checking in: time for your next scan and consult");
   const open = o.kind==="week"
@@ -819,7 +822,7 @@ function reminderZoom(o, nm, hi){
   return { subject, text:`${hi}\n\n${open}\n\n${sched}\n\n${form}\n\n${close}\n\n${o.sign}` };
 }
 function reminderText(o){ // o: {kind, first, named, to, whenLong, formIn, link, phone, sign}
-  const dr = o.bottle ? `${o.bottle} drops` : "drops";
+  const dr = o.bottle ? `${o.bottle} treatment` : "treatment";
   const nm=o.first||"", hi=o.named?`Hi ${o.greet||"there"},`:`Hi ${nm||"there"},`;
   if(o.zoom) return reminderZoom(o, nm, hi);
   const subject = o.kind==="week" ? (o.named?`${nm}'s next Qest4 scan is coming up`:"Your next Qest4 scan is coming up")
@@ -836,7 +839,7 @@ function reminderText(o){ // o: {kind, first, named, to, whenLong, formIn, link,
   return { subject, text:`${hi}\n\n${open}\n\n${form}\n\n${close}\n\n${o.sign}` };
 }
 function reminderGroup(o){ // o: {kind, people:[{first, holder, formIn, zoom}], greet, to, whenLong, link, phone, sign, bookUrl}
-  const dr = o.bottle ? `${o.bottle} drops` : "drops";
+  const dr = o.bottle ? `${o.bottle} treatment` : "treatment";
   const nm=p=>p.holder?"you":p.first, list=a=>a.length<3?a.join(" and "):a.slice(0,-1).join(", ")+" and "+a[a.length-1];
   const ppl=o.people.slice().sort((a,b)=>(b.holder?1:0)-(a.holder?1:0)), hasHolder=ppl.some(p=>p.holder);
   const who=list(ppl.map(nm)), hi=`Hi ${o.greet||"there"},`;
@@ -972,7 +975,7 @@ async function logEmail(id, subject, kind){
   try{ const c=S.clients?.[id]||{}; const log=[{at:new Date().toISOString(), subject:String(subject||"").slice(0,200), kind}, ...(c.emailLog||[])].slice(0,50);
     await S.db.doc("clients/"+id).update({emailLog:log}); }catch(e){ console.warn(e); }
 }
-const EMAIL_KINDS = {email:"Email", template:"Template", files:"Reports ready (automatic)", plan:"Plan ready (automatic)", filesYou:"Reports ready (you, via Mail)", planYou:"Plan ready (you, via Mail)", week:"Scan reminder (week before)", day:"Scan reminder (drops finished)", msg:"New-message heads-up", followup:"Follow-up form request", invoice:"Invoice", receipt:"Receipt", welcome:"Website order welcome (automatic)", auto:"New-message email (automatic)"};
+const EMAIL_KINDS = {email:"Email", template:"Template", files:"Reports ready (automatic)", plan:"Plan ready (automatic)", filesYou:"Reports ready (you, via Mail)", planYou:"Plan ready (you, via Mail)", week:"Scan reminder (week before)", hweek:"Homeopathy follow-up reminder (week before)", hday:"Homeopathy follow-up reminder (on the day)", day:"Scan reminder (treatment finished)", msg:"New-message heads-up", followup:"Follow-up form request", invoice:"Invoice", receipt:"Receipt", welcome:"Website order welcome (automatic)", auto:"New-message email (automatic)"};
 function emailSign(){ return `With warmth,\n\n${PRACTICE.name}\nWellness From Within\nA Roaring Fork Homeopathy Associate\n${PRACTICE.phone}\n${PRACTICE.site}`; }
 function fillTemplate(t, id){
   const c=S.clients[id]||{}, first=clientFirst(id);
@@ -1147,7 +1150,7 @@ function apptsPane(id){
             <input id="trk-${esc(a.id)}" placeholder="${a.tracking?"Change tracking #":"Tracking #"}" style="max-width:220px;padding:4px 8px" aria-label="Tracking number"><button type="button" class="small" data-apptrack="${esc(a.id)}">${a.tracking?"Update":"Add tracking #"}</button></div>`:""}`:""}</div>
     <div class="row" style="gap:4px;flex-wrap:nowrap">${apptDelivery(a)==="ship"?(a.shippedAt?`<button type="button" class="ghost small" data-apptship="${esc(a.id)}" data-undo="1">Undo shipped</button>`:`<button type="button" class="small primary" data-apptship="${esc(a.id)}">Mark shipped</button>`):""}
       ${a.type==="consult"&&a.date<=today()?`<button type="button" class="small primary" data-hcstart="${esc(a.id)}">Start consult</button>`:""}
-      ${a.type==="scan"&&!a.time?`<button type="button" class="ghost small" data-dropsdue="${esc(a.id)}" title="Turn this into the drops-finish date instead of a booked scan">Just the drops date</button>`:""}
+      ${a.type==="scan"&&!a.time?`<button type="button" class="ghost small" data-dropsdue="${esc(a.id)}" title="Turn this into the treatment-end date instead of a booked scan">Just the treatment-end date</button>`:""}
       ${Object.values(S.inv||{}).some(v=>v.apptId===a.id&&v.status!=="void")?'<span class="chip ok">Billed</span>':`<button type="button" class="ghost small" data-apptbill="${esc(a.id)}">Bill</button>`}
       <button type="button" class="ghost small" data-apptics="${esc(a.id)}">Add to calendar</button><button type="button" class="small" data-apptedit="${esc(a.id)}">Edit</button></div></div>`;
   const form = ed ? (()=>{ const a=ed.a; return `<div class="formsec stack" id="appt-form" style="gap:10px">
@@ -1205,14 +1208,14 @@ function renderSchedule(){
   const drops = !dues.length?`<div class="empty small">No next-scan-due dates set. Add one on a client's Details or Appointments tab.</div>`:
     ["Past due","Today","Next 7 days","Later"].filter(g=>dg[g]).map(g=>`<h3>${g}</h3><div class="list-pane">${dg[g].map(({id,nv,bottle})=>{ const c=S.clients[id], dd=dayDiff(nv,t), bk=upcomingAppts(c).find(a=>a.type==="scan");
       return `<button type="button" class="item" data-sched="${esc(id)}"><div class="row" style="gap:12px;flex-wrap:nowrap">${tile(nv)}
-        <div class="grow" style="min-width:0"><b>${esc(clientName(id))}</b><div class="small muted">${bottle?`${esc(bottle)} · `:""}Drops finish${dd<0?`ed ${-dd} day${dd===-1?"":"s"} ago`:dd===0?" today":` in ${dd} day${dd===1?"":"s"}`}</div></div>
-        ${bk?`<span class="chip ok">Scan ${esc(fmtDate(bk.date))}</span>`:needsScan(c)?'<span class="chip acc">Needs a scan date</span>':scanFormIn(c, nv)?'<span class="chip acc">Form in</span>':dd<0?'<span class="chip warn">Past due</span>':""}</div></button>`; }).join("")}</div>`).join("");
+        <div class="grow" style="min-width:0"><b>${esc(clientName(id))}</b><div class="small muted">${bottle?`${esc(bottle)} · `:""}Treatment end${dd<0?`ed ${-dd} day${dd===-1?"":"s"} ago`:dd===0?"s today":`s in ${dd} day${dd===1?"":"s"}`}</div></div>
+        ${bk?`<span class="chip ok">Scan ${esc(fmtDate(bk.date))}</span>`:needsScan(c)?'<span class="chip acc">Needs scheduling</span>':scanFormIn(c, nv)?'<span class="chip acc">Form in</span>':dd<0?'<span class="chip warn">Past due</span>':""}</div></button>`; }).join("")}</div>`).join("");
   $("#app").innerHTML=`<div class="stack" style="max-width:1180px;margin:0 auto">
     <div class="row"><h1 class="grow">Schedule</h1></div>
     ${asks.length?`<div class="notice stack" style="gap:6px"><b>Date change requests</b>${asks.map(id=>`<button type="button" class="ghost" style="justify-content:flex-start;padding:2px 0" data-sched="${esc(id)}">${esc(clientName(id))} · asked ${esc(fmtWhen(S.clients[id].reschedReq.at))}</button>`).join("")}</div>`:""}
     <div class="sched-cols">
       <section class="sheet stack"><div class="row"><h2 class="grow" style="margin:0">Booked appointments</h2><span class="small muted">${rows.length} upcoming</span></div>${booked}</section>
-      <section class="sheet stack"><div class="row"><h2 class="grow" style="margin:0">Next scan due</h2><span class="small muted">when drops finish</span></div>${drops}</section>
+      <section class="sheet stack"><div class="row"><h2 class="grow" style="margin:0">Next scan due</h2><span class="small muted">when treatment ends</span></div>${drops}</section>
     </div></div>`;
   $("#app").onkeydown=e=>{ if((e.key==="Enter"||e.key===" ") && e.target.matches?.('div[data-sched]')){ e.preventDefault(); e.target.click(); } };
   $("#app").onclick=e=>{ if(e.target.closest("[data-zoomlink]")) return; const b=e.target.closest("[data-sched]"); if(!b) return; S.tab="clients"; store("wfw.tab",S.tab); S.sel=b.dataset.sched; S.sub="appts"; S.apptEdit=null; renderTabs(); render(); window.scrollTo(0,0); };
@@ -1265,14 +1268,16 @@ function prepaidLeft(list){ let bought=0, used=0;
   return {bought, used, left:bought-used}; }
 const billSet = () => S.settings.billing || {};
 /* Qest4 pricing: two levels (current website prices, RFH Subscribers; stored as "founding"). Base = scan + remote balancing treatment. */
-const QP_DEFAULT = { current:{base:150, zoom:25, ship:25, only:75}, founding:{base:100, zoom:25, ship:25, only:50} };
+const QP_DEFAULT = { current:{base:150, zoom:25, ship:25, only:75}, founding:{base:100, zoom:25, ship:25, only:50}, rising:{base:125, zoom:25, ship:25, only:75} };
 const ONLY_MIN = 50;   // scan & reports only never goes below this, whatever the discount
 /* discount on scan & reports only, capped so the price stays at or above ONLY_MIN */
 const onlyOffFor = P => { if(!P.disc) return 0; const raw=P.disc.type==="amt" ? Math.min(P.only, P.disc.value) : P.only*P.disc.value/100; return Math.max(0, r2(Math.min(raw, P.only-ONLY_MIN))); };
-const TIER_LABEL = { current:"Current pricing", founding:"RFH Subscriber pricing" };
-function qestPricing(){ const q=billSet().qestPricing||{}; return { current:{...QP_DEFAULT.current, ...(q.current||{})}, founding:{...QP_DEFAULT.founding, ...(q.founding||{})} }; }
+const TIER_LABEL = { current:"Current pricing", founding:"RFH Subscriber pricing", rising:"Homeopathy Rising Subscriber pricing" };
+const TIER_CHIP = { founding:"RFH Subscriber discount", rising:"Homeopathy Rising Subscriber discount" };
+const tierOf = c => TIER_LABEL[(c||{}).priceTier] ? c.priceTier : "current";
+function qestPricing(){ const q=billSet().qestPricing||{}; return Object.fromEntries(Object.keys(QP_DEFAULT).map(t=>[t, {...QP_DEFAULT[t], ...(q[t]||{})}])); }
 /* what one client pays: their level's prices and their standing discount (Dawn's view) */
-function pricingFor(id){ const c=S.clients[id]||{}, tier=c.priceTier==="founding"?"founding":"current", P=qestPricing()[tier], cd=(billSet().clientDiscounts||{})[id];
+function pricingFor(id){ const c=S.clients[id]||{}, tier=tierOf(c), P=qestPricing()[tier], cd=(billSet().clientDiscounts||{})[id];
   return {tier, base:+P.base||0, zoom:c.zoomFree?0:(+P.zoom||0), ...(c.zoomFree?{zoomFree:true}:{}), ship:+P.ship||0, only:+P.only||0, disc: cd&&+cd.value ? {label:cd.label||"Discount", type:cd.type==="amt"?"amt":"pct", value:+cd.value} : null}; }
 /* clients can't read settings, so each record carries its own copy (kept in step by Dawn's portal) */
 async function syncClientPricing(){
@@ -1312,7 +1317,7 @@ function priceBoxInner(pre){
   if(only){ const z=/^yes/i.test(pick("zoomThis")), off=onlyOffFor(P), lines=[["Qest4 scan & reports only (no treatment)", P.only]]; if(z) lines.push([P.zoomFree?"30-minute Zoom consult (included for you)":"30-minute Zoom consult", P.zoomFree?0:P.zoom]);
     const sub=r2(lines.reduce((t,l)=>t+(+l[1]||0),0)); e={lines, sub, off, total:r2(sub-off)}; }
   else e=priceEstimate(P, /^yes/i.test(pick("zoomThis")), pick("delivery")==="Shipped to me"); if(!e) return "";
-  return `<div class="notice ok" style="margin:0"><div class="row" style="gap:8px"><b class="grow">Your price${P.tier==="founding"?` <span class="chip">RFH Subscriber discount</span>`:""}</b><b style="font-size:18px">${money(e.total)}</b></div>
+  return `<div class="notice ok" style="margin:0"><div class="row" style="gap:8px"><b class="grow">Your price${TIER_CHIP[P.tier]?` <span class="chip">${TIER_CHIP[P.tier]}</span>`:""}</b><b style="font-size:18px">${money(e.total)}</b></div>
     <table style="margin-top:6px;font-size:14px"><tbody>${e.lines.map(([l,a])=>`<tr><td>${esc(l)}</td><td style="text-align:right">${money(a)}</td></tr>`).join("")}
     ${e.off?`<tr><td>${esc(P.disc.label||"Your discount")}${P.disc.type==="pct"?` (${esc(P.disc.value)}%)`:""}</td><td style="text-align:right">\u2212${money(e.off)}</td></tr>`:""}</tbody></table>
     <p class="small muted" style="margin:4px 0 0">Based on the options you choose. Dawn confirms the final amount on your invoice.</p></div>`;
@@ -1503,7 +1508,7 @@ function blankInvoice(cid, appt){
     else v.items.push({kind:"scan", desc:"Qest4 scan + balancing treatment", qty:1, price:P.base});
     if(zoom) v.items.push({kind:"consult", desc:P.zoomFree?"30-minute Zoom consultation (included at no charge)":"30-minute Zoom consultation", qty:1, price:P.zoom});
     if(dl==="ship") v.items.push({kind:"shipping", desc:"Shipping of balancing treatment (US postage included)", qty:1, price:P.ship});
-    if(P.tier==="founding") v.note=v.note||"Roaring Fork Homeopathy Subscriber pricing";
+    if(P.tier==="founding") v.note=v.note||"Roaring Fork Homeopathy Subscriber pricing"; if(P.tier==="rising") v.note=v.note||"Homeopathy Rising Subscriber pricing";
   }
   else if(appt){ v.apptId=appt.id; const price=billSet().items||[];
     const kinds=[appt.type]; if(appt.type==="scan" && apptDelivery(appt)==="ship") kinds.push("shipping");
@@ -1528,7 +1533,7 @@ function billingPane(id){
     <div class="row" style="gap:10px"><div class="grow row" style="gap:16px"><span><span class="small muted">Balance due</span><br><b style="font-size:20px">${money(bal)}</b></span>
       ${pp.bought?`<span><span class="small muted">Prepaid sessions left</span><br><b style="font-size:20px">${pp.left}</b> <span class="small muted">of ${pp.bought}</span></span>`:""}</div>
       ${ed?"":`<button type="button" class="primary" data-act="invnew">New invoice</button>`}</div>
-    <div class="row" style="gap:8px;align-items:center"><span class="small"><b>Pricing:</b></span><select id="cl-tier" style="width:auto">${Object.entries(TIER_LABEL).map(([k,l])=>`<option value="${k}" ${(S.clients[id]?.priceTier==="founding"?"founding":"current")===k?"selected":""}>${l}</option>`).join("")}</select><label class="check small" style="margin-left:8px"><input type="checkbox" id="cl-onlyok" ${S.clients[id]?.reportsOnlyOk?"checked":""}><span>Offer reports only on their form</span></label><label class="check small" style="margin-left:8px"><input type="checkbox" id="cl-zoomfree" ${S.clients[id]?.zoomFree?"checked":""}><span>No charge for Zoom</span></label><label class="check small" style="margin-left:8px"><input type="checkbox" id="cl-norfh" ${S.clients[id]?.noRfh?"checked":""}><span>Family: don't count for Roaring Fork</span></label><span class="small muted">Sets the prices on their Qest4 form and new invoices.</span></div>
+    <div class="row" style="gap:8px;align-items:center"><span class="small"><b>Pricing:</b></span><select id="cl-tier" style="width:auto">${Object.entries(TIER_LABEL).map(([k,l])=>`<option value="${k}" ${tierOf(S.clients[id])===k?"selected":""}>${l}</option>`).join("")}</select><label class="check small" style="margin-left:8px"><input type="checkbox" id="cl-onlyok" ${S.clients[id]?.reportsOnlyOk?"checked":""}><span>Offer reports only on their form</span></label><label class="check small" style="margin-left:8px"><input type="checkbox" id="cl-zoomfree" ${S.clients[id]?.zoomFree?"checked":""}><span>No charge for Zoom</span></label><label class="check small" style="margin-left:8px"><input type="checkbox" id="cl-norfh" ${S.clients[id]?.noRfh?"checked":""}><span>Family: don't count for Roaring Fork</span></label><span class="small muted">Sets the prices on their Qest4 form and new invoices.</span></div>
     <div id="price-grid">${priceGrid(id)}</div>
     ${(()=>{ const cd=(billSet().clientDiscounts||{})[id];
       return S.discEdit===id ? `<div class="row" id="disc-form" style="gap:6px;align-items:end;padding:10px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)">
@@ -1766,7 +1771,7 @@ function billingSettingsSection(){
     <label class="field"><span>Payment note (optional)</span><input id="bs-note" placeholder="e.g. Payment is due within 14 days." value="${esc(b.payNote||"")}"></label>
     <h3 style="margin-top:6px">Qest4 pricing</h3>
     <p class="small muted">Clients see their own price on the Qest4 form as they choose Zoom and imprint or shipping, with their standing discount if they have one. Choose each client's level on their Billing tab (Current is the default). New scan invoices use these prices.</p>
-    <table><thead><tr><th></th><th>Current</th><th>RFH Subscribers</th></tr></thead><tbody>${[["base","Scan + remote balancing treatment"],["zoom","Zoom consult add-on"],["ship","Shipping add-on"],["only","Scan & reports only"]].map(([k,l])=>`<tr><td>${l}</td>${["current","founding"].map(t=>`<td><input type="number" min="0" step="0.01" id="qp-${t}-${k}" value="${esc(qestPricing()[t][k])}" style="width:110px"></td>`).join("")}</tr>`).join("")}</tbody></table>
+    <table><thead><tr><th></th><th>Current</th><th>RFH Subscribers</th><th>Homeopathy Rising</th></tr></thead><tbody>${[["base","Scan + remote balancing treatment"],["zoom","Zoom consult add-on"],["ship","Shipping add-on"],["only","Scan & reports only"]].map(([k,l])=>`<tr><td>${l}</td>${Object.keys(QP_DEFAULT).map(t=>`<td><input type="number" min="0" step="0.01" id="qp-${t}-${k}" value="${esc(qestPricing()[t][k])}" style="width:110px"></td>`).join("")}</tr>`).join("")}</tbody></table>
     <h3 style="margin-top:6px">Other prices</h3>
     <p class="small muted">Pick these when making an invoice. For a package, enter how many sessions it includes; clients' prepaid sessions are counted for you.</p>
     <div class="stack" style="gap:6px">${items.map((p,k)=>`<div class="row price-row" data-pi="${k}" style="gap:6px;flex-wrap:nowrap">
@@ -1784,7 +1789,7 @@ async function billingSettingsClick(e){
   const a=e.target.closest("[data-act]"); if(!a) return false;
   if(a.dataset.act==="piadd"){ S.priceDraft=[...readPriceRows(), {name:"", kind:"scan", price:""}]; renderSettings(); const ins=document.querySelectorAll("#bill-set .pi-name"); ins[ins.length-1]?.focus(); return true; }
   if(a.dataset.act==="billsave"){ const items=readPriceRows().filter(p=>p.name);
-    const qp={}; ["current","founding"].forEach(t=>{ qp[t]={}; ["base","zoom","ship","only"].forEach(k=>{ qp[t][k]=r2($(`#qp-${t}-${k}`)?.value||0); }); });
+    const qp={}; Object.keys(QP_DEFAULT).forEach(t=>{ qp[t]={}; ["base","zoom","ship","only"].forEach(k=>{ qp[t][k]=r2($(`#qp-${t}-${k}`)?.value||0); }); });
     const billing={...billSet(), qestPricing:qp, items, payLink:$("#bs-link").value.trim(), venmo:$("#bs-venmo").value.trim().replace(/^@/,""), zelle:$("#bs-zelle").value.trim(), cashapp:$("#bs-cash").value.trim().replace(/^\$/,""), payNote:$("#bs-note").value.trim()};
     if(billing.payLink && !/^https?:\/\//i.test(billing.payLink)) billing.payLink="https://"+billing.payLink;
     a.disabled=true; try{ await S.db.doc("settings/practice").update({billing}); S.settings={...S.settings, billing}; S.priceDraft=null; toast("Billing settings saved"); renderSettings(); syncClientPricing(); }catch(e1){ a.disabled=false; toast("That didn't save. Please try again."); }
@@ -1799,7 +1804,7 @@ function clientPriceTable(){
   const P=myPricing(), combos=[[false,false,"Remote imprint"],[false,true,"Shipped to you"],[true,false,"Remote imprint + Zoom consult"],[true,true,"Shipped to you + Zoom consult"]];
   const onlyOff=onlyOffFor(P);
   return `<div class="stack" style="gap:8px">
-    <div class="row" style="gap:8px;align-items:center"><h3 style="margin:0" class="grow">Your Qest4 prices</h3>${P.tier==="founding"?'<span class="chip">RFH Subscriber discount</span>':""}</div>
+    <div class="row" style="gap:8px;align-items:center"><h3 style="margin:0" class="grow">Your Qest4 prices</h3>${TIER_CHIP[P.tier]?`<span class="chip">${TIER_CHIP[P.tier]}</span>`:""}</div>
     <table><thead><tr><th>Scan with balancing treatment</th><th style="text-align:right">Price</th>${P.disc?`<th style="text-align:right">${esc(P.disc.label||"Your discount")}</th>`:""}<th style="text-align:right">You pay</th></tr></thead><tbody>
     ${combos.map(([z,sh,l])=>{ const e=priceEstimate(P,z,sh); return `<tr><td>${esc(l)}</td><td style="text-align:right">${money(e.sub)}</td>${P.disc?`<td style="text-align:right">\u2212${money(e.off)}</td>`:""}<td style="text-align:right"><b>${money(e.total)}</b></td></tr>`; }).join("")}
     <tr><td>Scan & reports only (no treatment)<br><span class="small muted">Want just the reports? <button type="button" class="ghost small" data-cv2="messages" style="padding:0">Send Dawn a message</button></span></td><td style="text-align:right">${money(P.only)}</td>${P.disc?`<td style="text-align:right">\u2212${money(onlyOff)}</td>`:""}<td style="text-align:right"><b>${money(r2(P.only-onlyOff))}</b></td></tr></tbody></table>
@@ -1992,6 +1997,8 @@ function renderHome(){
   // date-change requests, scan reminders
   const asks=ids.filter(id=>S.clients[id].reschedReq), rem=autoOn("reminders")?[]:remindersDue();
   const dueSoon=ids.flatMap(id=>dueDates(S.clients[id]).map(d=>({id, nv:d.date, bottle:d.name}))).filter(({id,nv})=>nv<=wkS && !needsScan(S.clients[id]) && !upcomingAppts(S.clients[id]).some(a=>a.type==="scan") && !apptsOf(S.clients[id]).some(a=>a.type==="scan" && a.date>=nv)).sort((a,b)=>a.nv.localeCompare(b.nv));
+  const hfuDue=ids.filter(id=>{ const c=S.clients[id], d=c.hfuNext; return isDay(d) && d<=wkS && d>=dayAgo(21) && !fuNeed(c) && !apptsOf(c).some(a=>a.type==="consult" && (a.date||"")>=dayAgo(21)); }).sort((a,b)=>S.clients[a].hfuNext.localeCompare(S.clients[b].hfuNext));
+  const fuNeeds=ids.filter(id=>fuNeed(S.clients[id])).sort((a,b)=>fuNeed(S.clients[a]).at.localeCompare(fuNeed(S.clients[b]).at));
   const need=ids.filter(id=>needsScan(S.clients[id])).sort((a,b)=>(needsScan(S.clients[a]).by||"").localeCompare(needsScan(S.clients[b]).by||""));
   const card=(title, count, body, foot)=>`<section class="dash-card"><div class="head"><h2>${title}</h2>${count?`<span class="count">${count}</span>`:""}</div>${body}${foot||""}</section>`;
   const empty=s=>`<p class="small muted">${s}</p>`;
@@ -2007,15 +2014,18 @@ function renderHome(){
       ${overdue.length?`<div>${overdue.slice(0,4).map(v=>row(v.clientId,"billing",`<b>${nm(v.clientId)}</b><span class="small muted">#${esc(v.number)} · due ${esc(fmtDate(v.due))}</span>`,`<b>${esc(money(invMath(v).bal))}</b>`)).join("")}</div>`:""}`, `<button type="button" class="ghost" data-htab="billing">Billing</button>`),
   ];
   { const fi=cards.findIndex(c=>c.includes("<h2>New forms in</h2>")); cards.splice(1,0,cards.splice(fi,1)[0]); }
-  if(dueSoon.length) cards.splice(3,0,card("Next scan due", dueSoon.filter(x=>x.nv<t).length?`${dueSoon.filter(x=>x.nv<t).length} past due`:dueSoon.length, `<div>${dueSoon.slice(0,8).map(({id,nv,bottle})=>{ const dd=dayDiff(nv,t); return row(id,"appts",`<b>${nm(id)}</b><span class="small muted">${bottle?`${esc(bottle)} · `:""}Drops finish${dd<0?"ed":""} ${esc(dayLbl(nv))}${scanFormIn(S.clients[id], nv)?" · form in":""}</span>`, dd<0?`<span class="chip warn">${-dd} day${dd===-1?"":"s"} past due</span>`:dd===0?'<span class="chip acc">Today</span>':`<span class="chip">in ${dd} day${dd===1?"":"s"}</span>`); }).join("")}</div>${dueSoon.length>8?`<p class="small muted">and ${dueSoon.length-8} more</p>`:""}<p class="small muted">Drops finished or finishing this week, with no scan booked yet.</p>`));
-  if(need.length) cards.splice(dueSoon.length?4:3,0,card("Needs a scan date", need.length, `<div>${need.map(id=>{ const n=needsScan(S.clients[id]), late=(n.by||"")<t; return `<div class="row" style="gap:4px;flex-wrap:nowrap;align-items:center"><button type="button" class="dash-row dash-link" style="flex:1;min-width:0" data-hneed="${esc(id)}"><span style="display:flex;flex-direction:column;min-width:0;text-align:left"><b>${nm(id)}</b><span class="small muted">${n.source==="form"?"Form sent":"Ordered"} ${esc(fmtDate(n.orderedAt))}${(()=>{ const ds=dueDates(S.clients[id]).map(d=>d.date).filter(Boolean).sort(); const nv=ds.find(d=>d>=dayAgo(14))||""; if(!nv) return ""; const dd=dayDiff(nv,t); return ` \u00b7 drops finish${dd<0?"ed":""} ${esc(dayLbl(nv))}`; })()}${n.delivery==="ship"?" · shipped":n.delivery==="none"?" · reports only":n.delivery==="imprint"?" · remote imprint":""}</span></span>${n.zoom==="yes"?'<span class="chip ok">with Zoom</span>':n.zoom==="no"?'<span class="chip">scan only</span>':""}<span class="chip ${late?"warn":"acc"}">by ${esc(dayLbl(n.by))}</span></button><button type="button" class="ghost small" data-hdone="${esc(id)}" title="Already scanned: take off this list" aria-label="Already scanned">Done</button></div>`; }).join("")}</div>`));
+  if(dueSoon.length) cards.splice(3,0,card("Next scan due", dueSoon.filter(x=>x.nv<t).length?`${dueSoon.filter(x=>x.nv<t).length} past due`:dueSoon.length, `<div>${dueSoon.slice(0,8).map(({id,nv,bottle})=>{ const dd=dayDiff(nv,t); return row(id,"appts",`<b>${nm(id)}</b><span class="small muted">${bottle?`${esc(bottle)} · `:""}Treatment end${dd<0?"ed":"s"} ${esc(dayLbl(nv))}${scanFormIn(S.clients[id], nv)?" · form in":""}</span>`, dd<0?`<span class="chip warn">${-dd} day${dd===-1?"":"s"} past due</span>`:dd===0?'<span class="chip acc">Today</span>':`<span class="chip">in ${dd} day${dd===1?"":"s"}</span>`); }).join("")}</div>${dueSoon.length>8?`<p class="small muted">and ${dueSoon.length-8} more</p>`:""}<p class="small muted">Treatment finished or ending this week, with no scan booked yet.</p>`));
+  if(need.length||fuNeeds.length) cards.splice(dueSoon.length?4:3,0,card("Needs to be scheduled", need.length+fuNeeds.length, `<div>${fuNeeds.map(id=>{ const n=fuNeed(S.clients[id]); return `<div class="row" style="gap:4px;flex-wrap:nowrap;align-items:center"><button type="button" class="dash-row dash-link" style="flex:1;min-width:0" data-hfuneed="${esc(id)}"><span style="display:flex;flex-direction:column;min-width:0;text-align:left"><b>${nm(id)}</b><span class="small muted">Homeopathy follow-up form ${esc(fmtDate(n.at.slice(0,10)))}</span></span><span class="chip ok">${n.how==="Phone"?"Phone consult":"Zoom consult"}</span></button><button type="button" class="ghost small" data-hfudone="${esc(id)}" title="Already scheduled or handled: take off this list" aria-label="Already handled">Done</button></div>`; }).join("")}${need.map(id=>{ const n=needsScan(S.clients[id]), late=(n.by||"")<t; return `<div class="row" style="gap:4px;flex-wrap:nowrap;align-items:center"><button type="button" class="dash-row dash-link" style="flex:1;min-width:0" data-hneed="${esc(id)}"><span style="display:flex;flex-direction:column;min-width:0;text-align:left"><b>${nm(id)}</b><span class="small muted">${n.source==="form"?"Form sent":"Ordered"} ${esc(fmtDate(n.orderedAt))}${(()=>{ const ds=dueDates(S.clients[id]).map(d=>d.date).filter(Boolean).sort(); const nv=ds.find(d=>d>=dayAgo(14))||""; if(!nv) return ""; const dd=dayDiff(nv,t); return ` \u00b7 treatment end${dd<0?"ed":"s"} ${esc(dayLbl(nv))}`; })()}${n.delivery==="ship"?" · shipped":n.delivery==="none"?" · reports only":n.delivery==="imprint"?" · remote imprint":""}</span></span>${n.zoom==="yes"?'<span class="chip ok">with Zoom</span>':n.zoom==="no"?'<span class="chip">scan only</span>':""}<span class="chip ${late?"warn":"acc"}">by ${esc(dayLbl(n.by))}</span></button><button type="button" class="ghost small" data-hdone="${esc(id)}" title="Already scanned: take off this list" aria-label="Already scanned">Done</button></div>`; }).join("")}</div>`));
+  if(hfuDue.length) cards.splice(dueSoon.length?4:3,0,card("Homeopathy follow-ups due", hfuDue.length, `<div>${hfuDue.map(id=>{ const nv=S.clients[id].hfuNext, dd=dayDiff(nv,t); return row(id,"appts",`<b>${nm(id)}</b><span class="small muted">Follow-up due ${esc(dayLbl(nv))}${(S.clients[id].followupSubmittedAt||"")>=dayAgo(21)?" · form in":""}</span>`, dd<0?`<span class="chip warn">${-dd} day${dd===-1?"":"s"} past due</span>`:dd===0?'<span class="chip acc">Today</span>':`<span class="chip">in ${dd} day${dd===1?"":"s"}</span>`); }).join("")}</div><p class="small muted">No consult booked yet.</p>`));
   if(asks.length) cards.splice(dueSoon.length?4:3,0,card("Date change requests", asks.length, `<div>${asks.map(id=>row(id,"appts",`<b>${nm(id)}</b><span class="small muted">asked ${esc(fmtWhen(S.clients[id].reschedReq.at))}</span>`,'<span class="chip warn">Asked</span>')).join("")}</div>`));
-  if(rem.length) cards.push(card("Scan reminders to send", rem.length, `<div>${rem.slice(0,6).map(({id,kind,nv,bottle})=>row(id,"appts",`<b>${nm(id)}</b><span class="small muted">${kind==="week"?"Week before":"Drops finished"}${bottle?` · ${esc(bottle)}`:""} · ${esc(fmtDate(nv))}</span>`)).join("")}</div>`, `<button type="button" class="ghost" data-htab="clients">Send from Clients</button>`));
+  if(rem.length) cards.push(card("Scan reminders to send", rem.length, `<div>${rem.slice(0,6).map(({id,kind,nv,bottle})=>row(id,"appts",`<b>${nm(id)}</b><span class="small muted">${kind==="week"?"Week before":"Treatment finished"}${bottle?` · ${esc(bottle)}`:""} · ${esc(fmtDate(nv))}</span>`)).join("")}</div>`, `<button type="button" class="ghost" data-htab="clients">Send from Clients</button>`));
   const hr=new Date().getHours(), hi=hr<12?"Good morning":hr<17?"Good afternoon":"Good evening";
   $("#app").innerHTML=`<div class="stack" style="gap:20px;max-width:1180px;margin:0 auto">
     <div class="dash-hello"><h1>${hi}, Dawn</h1><p class="muted">${esc(new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"}))}</p></div>
     ${!S.clientsLoaded?`<div class="empty">Loading…</div>`:`<div class="dash-grid">${cards.join("")}</div>`}</div>`;
-  $("#app").onclick=e=>{ const hd=e.target.closest("[data-hdone]"); if(hd){ const id=hd.dataset.hdone; hd.disabled=true; S.db.doc("clients/"+id).update({scanDoneAt:new Date().toISOString(), scanToSchedule:null}).then(()=>toast("Taken off Needs a scan date")).catch(()=>{ hd.disabled=false; toast("That didn't save. Try again."); }); return; }
+  $("#app").onclick=e=>{ const hd=e.target.closest("[data-hdone]"); if(hd){ const id=hd.dataset.hdone; hd.disabled=true; S.db.doc("clients/"+id).update({scanDoneAt:new Date().toISOString(), scanToSchedule:null}).then(()=>toast("Taken off Needs to be scheduled")).catch(()=>{ hd.disabled=false; toast("That didn't save. Try again."); }); return; }
+    const fd=e.target.closest("[data-hfudone]"); if(fd){ const id=fd.dataset.hfudone; fd.disabled=true; S.db.doc("clients/"+id).update({fuDoneAt:new Date().toISOString()}).then(()=>toast("Taken off Needs to be scheduled")).catch(()=>{ fd.disabled=false; toast("That didn't save. Try again."); }); return; }
+    const fn=e.target.closest("[data-hfuneed]"); if(fn){ const id=fn.dataset.hfuneed, n=fuNeed(S.clients[id])||{}; openClientAt(id,"appts"); S.apptEdit={cid:id, isNew:true, a:{id:genId().slice(0,10), type:"consult", date:"", mins:60, how:n.how||"Zoom", note:"Homeopathy follow-up"}}; renderClients(); $("#ap-date")?.focus(); return; }
     const nd=e.target.closest("[data-hneed]"); if(nd){ const id=nd.dataset.hneed, n=needsScan(S.clients[id])||{}; openClientAt(id,"appts"); S.apptEdit={cid:id, isNew:true, a:{id:genId().slice(0,10), type:"scan", date:"", ...(n.delivery?{delivery:n.delivery}:{})}}; renderClients(); $("#ap-date")?.focus(); return; }
     const o=e.target.closest("[data-hopen]"); if(o){ openClientAt(o.dataset.hopen, o.dataset.hsub||""); return; }
     const tb=e.target.closest("[data-htab]"); if(tb){ S.tab=tb.dataset.htab; store("wfw.tab",S.tab); renderTabs(); render(); window.scrollTo(0,0); } };
@@ -2023,7 +2033,7 @@ function renderHome(){
 
 const autoOn = k => ((S.settings||{}).autoMail||{})[k] !== false;
 function autoMailSection(){
-  const items=[["shipTrack","Tracking number","When you add a tracking number to a shipped treatment, the client gets a message (emailed) with the number and a tracking link."],["autoDraft","Draft invoice when you finish a scan","When you finish a Scan Session Record, makes a draft invoice dated the scan day (due 3 days later) from the client's pricing (Current or RFH Subscriber), their Zoom and imprint or shipping choice, and their standing discount. Nothing is sent: it waits on your Home page under Bills to review. Skipped if they already paid ahead (website order or Square)."],["apptBooked","Appointment booked","When you add a new upcoming scan, consult or follow-up, the client gets a message (emailed) with the date and details, including your note. For a scan it's the \u201cScan scheduled\u201d message."],["portalWelcome","Portal welcome for new clients","When a new client is added (a Square booking, or someone you add with an email), they get the Welcome message with sign-in steps about 10 minutes later. Website orders already get their own welcome."],["reminders","Scan reminders","A week before the next scan, and the day the drops finish (sent each morning)."],["reports","Reports ready","When you share a report with a client."],["plans","Treatment plan ready","When you share a treatment plan."],["welcome","Website order welcome","Next steps and the Qest4 Scan Intake link, right after a website scan order."],["receipts","Square payment receipts","A thank-you receipt as soon as a client pays an invoice online through Square."]];
+  const items=[["shipTrack","Tracking number","When you add a tracking number to a shipped treatment, the client gets a message (emailed) with the number and a tracking link."],["autoDraft","Draft invoice when you finish a scan","When you finish a Scan Session Record, makes a draft invoice dated the scan day (due 3 days later) from the client's pricing (Current, RFH Subscriber or Homeopathy Rising), their Zoom and imprint or shipping choice, and their standing discount. Nothing is sent: it waits on your Home page under Bills to review. Skipped if they already paid ahead (website order or Square)."],["apptBooked","Appointment booked","When you add a new upcoming scan, consult or follow-up, the client gets a message (emailed) with the date and details, including your note. For a scan it's the \u201cScan scheduled\u201d message."],["portalWelcome","Portal welcome for new clients","When a new client is added (a Square booking, or someone you add with an email), they get the Welcome message with sign-in steps about 10 minutes later. Website orders already get their own welcome."],["reminders","Scan reminders","A week before the next scan, and the day the treatment ends (sent each morning)."],["hfuReminders","Homeopathy follow-up reminders","A week before a client's Next homeopathy follow-up date (on their Details), and on the day: asks them to schedule the consult and fill out the homeopathy follow-up form (sent each morning)."],["reports","Reports ready","When you share a report with a client."],["plans","Treatment plan ready","When you share a treatment plan."],["welcome","Website order welcome","Next steps and the Qest4 Scan Intake link, right after a website scan order."],["receipts","Square payment receipts","A thank-you receipt as soon as a client pays an invoice online through Square."]];
   return `<div class="formsec stack" id="auto-set"><h3>Automatic emails</h3>
     <p class="small muted">Sent from portal@dawnspain.com with your signature; replies come to your iCloud. Each one is noted in the client's email history.</p>
     ${items.map(([k,l,h])=>`<label class="check"><input type="checkbox" data-automail="${k}" ${autoOn(k)?"checked":""}><span><b>${l}</b> <span class="small muted">${h}</span></span></label>`).join("")}</div>`;
@@ -2038,7 +2048,7 @@ const CLIENT_FILTERS = {
   owes:["Owes money", (c,id)=>clientBalance(id)>0],
   square:["Brought in from Square", c=>!!c.importedAt],
   notin:["Not in the portal yet", (c,id)=>id.startsWith("c-") && !!clientEmail(id) && !c.invitedAt],
-  unsched:["Needs a scan date", c=>!!needsScan(c)],
+  unsched:["Needs to be scheduled", c=>!!needsScan(c)||!!fuNeed(c)],
 };
 /* ---------- bring in clients from a Square customer export (CSV) ---------- */
 function parseCSV(text){
@@ -2140,7 +2150,7 @@ function repData(p){
   const billedPeople=[...people.values()].filter(x=>x.amt>0); billedPeople.forEach(x=>x.isNew=inRange(first[personKey(x.name)],p));
   const services={}; lines.forEach(l=>{ const s=services[l.cat]||(services[l.cat]={cat:l.cat, qty:0, amt:0}); s.qty+=l.qty; s.amt=r2(s.amt+l.amt); });
   const discounts=r2(inv.reduce((t,v)=>{ const m=invMath(v), items=(v.items||[]).filter(i=>i.kind!=="discount"); return t+Math.max(0, items.reduce((s,i)=>s+Math.max(0,lineAmt(i)),0)-m.total); },0));
-  const tiers={current:{n:0,amt:0}, founding:{n:0,amt:0}}; inv.forEach(v=>{ const t=S.clients[v.clientId]?.priceTier==="founding"?"founding":"current"; if(invMath(v).total>0){ tiers[t].n++; tiers[t].amt=r2(tiers[t].amt+invMath(v).total); } });
+  const tiers=Object.fromEntries(Object.keys(TIER_LABEL).map(k=>[k,{n:0,amt:0}])); inv.forEach(v=>{ const t=tierOf(S.clients[v.clientId]); if(invMath(v).total>0){ tiers[t].n++; tiers[t].amt=r2(tiers[t].amt+invMath(v).total); } });
   // scans done in the period (past appointments) and how the treatment went out
   const scans=[]; Object.entries(S.clients||{}).forEach(([id,c])=>{ if(isFamilyShell(id)) return; apptsOf(c).forEach(a=>{ if(a.type==="scan" && inRange(a.date,p) && a.date<=today()) scans.push({id, c, a}); }); });
   const rfhSkip=new Set(); const billedByMonth={}; lines.forEach(l=>{ if(l.amt>0 && noRfh(l.person, l.v.clientId)){ rfhSkip.add(l.person); return; } if(l.amt>0){ const mo=svcDate(l.v).slice(0,7); (billedByMonth[mo]=billedByMonth[mo]||new Set()).add(personKey(l.person)); } });
@@ -2177,8 +2187,8 @@ function repFollowups(){
   const row=(id, txt)=>`<button type="button" class="item" data-rptopen="${esc(id)}"><div class="row" style="gap:10px;flex-wrap:nowrap"><b class="grow" style="min-width:0">${esc(clientName(id))}</b><span class="small muted">${txt}</span></div></button>`;
   return `<div class="formsec stack" id="rpt-follow"><h3>Follow-up list</h3>
     <p class="small muted">Not tied to the dates above: this is who to reach out to now.</p>
-    <h4 class="rpt-h4">Drops finished, no new pre-scan form yet (${drops.length})</h4>
-    ${drops.length?`<div class="list-pane">${drops.map(({id,c})=>{ const n=Math.round((dOf(t)-dOf(c.nextVisit))/864e5); return row(id, n>0?`drops finished ${esc(fmtDate(c.nextVisit))} · ${n} day${n===1?"":"s"} ago`:n===0?"drops finish today":`drops finish ${esc(fmtDate(c.nextVisit))}`); }).join("")}</div>`:`<div class="empty small">Everyone with finished drops has a form in or a scan booked.</div>`}
+    <h4 class="rpt-h4">Treatment finished, no new pre-scan form yet (${drops.length})</h4>
+    ${drops.length?`<div class="list-pane">${drops.map(({id,c})=>{ const n=Math.round((dOf(t)-dOf(c.nextVisit))/864e5); return row(id, n>0?`treatment finished ${esc(fmtDate(c.nextVisit))} · ${n} day${n===1?"":"s"} ago`:n===0?"treatment ends today":`treatment ends ${esc(fmtDate(c.nextVisit))}`); }).join("")}</div>`:`<div class="empty small">Everyone with finished drops has a form in or a scan booked.</div>`}
     <h4 class="rpt-h4">Not seen in 3+ months (${quiet.length})</h4>
     ${quiet.length?`<div class="list-pane">${quiet.map(x=>row(x.id, x.ls?`last seen ${esc(fmtDate(x.ls))}`:"")).join("")}</div>`:`<div class="empty small">No one.</div>`}</div>`;
 }
@@ -2212,7 +2222,7 @@ function repSummaryPrint(p, D, P, word){
     <h2>Income by service</h2>${svc.length?`<table><thead><tr><th>Service</th><th class="num">How many</th><th class="num">Amount</th><th class="num">Share</th></tr></thead><tbody>
       ${svc.map(s=>`<tr><td>${esc(s.cat)}</td><td class="num">${s.qty}</td><td class="num">${esc(money(s.amt))}</td><td class="num">${svcTot?Math.round(s.amt/svcTot*100)+"%":""}</td></tr>`).join("")}</tbody>
       <tfoot><tr><td>Total billed</td><td></td><td class="num">${esc(money(svcTot))}</td><td></td></tr></tfoot></table>${D.discounts?`<div class="small muted">Discounts given: ${esc(money(D.discounts))} (already taken off the amounts above)</div>`:""}`:`<p class="muted">No invoices in this period.</p>`}
-    ${D.tiers.current.n+D.tiers.founding.n?`<h2>By pricing level</h2><table><tbody><tr><td>Current pricing</td><td class="num">${D.tiers.current.n} invoice${D.tiers.current.n===1?"":"s"}</td><td class="num">${esc(money(D.tiers.current.amt))}</td></tr><tr><td>RFH Subscriber pricing</td><td class="num">${D.tiers.founding.n} invoice${D.tiers.founding.n===1?"":"s"}</td><td class="num">${esc(money(D.tiers.founding.amt))}</td></tr></tbody></table>`:""}
+    ${Object.values(D.tiers).some(x=>x.n)?`<h2>By pricing level</h2><table><tbody>${Object.entries(TIER_LABEL).filter(([k])=>D.tiers[k].n).map(([k,l])=>`<tr><td>${l}</td><td class="num">${D.tiers[k].n} invoice${D.tiers[k].n===1?"":"s"}</td><td class="num">${esc(money(D.tiers[k].amt))}</td></tr>`).join("")}</tbody></table>`:""}
     <h2>Clients serviced (${D.served.length})</h2>${D.served.length?`<table><thead><tr><th>#</th><th>Client</th><th>Services</th><th class="num">Billed</th></tr></thead><tbody>
       ${D.served.slice().sort((a,b)=>a.name.localeCompare(b.name)).map((x,i)=>`<tr><td class="muted">${i+1}</td><td>${esc(x.name)}${x.isNew?`<span class="tag">new</span>`:""}${x.noCharge?`<span class="tag">no charge</span>`:""}</td><td>${esc([...x.services].join(", "))}</td><td class="num">${esc(money(x.amt))}</td></tr>`).join("")}</tbody>
       <tfoot><tr><td></td><td>Total</td><td></td><td class="num">${esc(money(D.people.reduce((t,x)=>t+x.amt,0)))}</td></tr></tfoot></table>`:`<p class="muted">No one serviced in this period.</p>`}
@@ -2278,9 +2288,8 @@ function renderReports(){
       ${svc.length?`<table class="inv-tab"><thead><tr><th>Service</th><th class="num">How many</th><th class="num">Amount</th><th class="num">Share</th></tr></thead><tbody>
         ${svc.map(s=>`<tr><td>${esc(s.cat)}</td><td class="num">${s.qty}</td><td class="num">${esc(money(s.amt))}</td><td class="num">${meter(s.amt,svcTot)} ${share(s.amt,svcTot)}</td></tr>`).join("")}</tbody>
         <tfoot><tr><td><b>Total billed</b></td><td></td><td class="num"><b>${esc(money(svcTot))}</b></td><td></td></tr>${D.discounts?`<tr><td class="small muted" colspan="4">Discounts given in this period: ${esc(money(D.discounts))} (already taken off the amounts above)</td></tr>`:""}</tfoot></table>`:`<div class="empty small">No invoices in ${esc(p.label)}.</div>`}
-      ${D.tiers.current.n+D.tiers.founding.n?`<h4 class="rpt-h4">By pricing level</h4><table class="inv-tab"><tbody>
-        <tr><td>Current pricing</td><td class="num">${D.tiers.current.n} invoice${D.tiers.current.n===1?"":"s"}</td><td class="num">${esc(money(D.tiers.current.amt))}</td></tr>
-        <tr><td>RFH Subscriber pricing</td><td class="num">${D.tiers.founding.n} invoice${D.tiers.founding.n===1?"":"s"}</td><td class="num">${esc(money(D.tiers.founding.amt))}</td></tr></tbody></table>
+      ${Object.values(D.tiers).some(x=>x.n)?`<h4 class="rpt-h4">By pricing level</h4><table class="inv-tab"><tbody>
+        ${Object.entries(TIER_LABEL).filter(([k])=>D.tiers[k].n).map(([k,l])=>`<tr><td>${l}</td><td class="num">${D.tiers[k].n} invoice${D.tiers[k].n===1?"":"s"}</td><td class="num">${esc(money(D.tiers[k].amt))}</td></tr>`).join("")}</tbody></table>
         <p class="small muted">Uses each client's pricing level as it's set now.</p>`:""}</div>
 
     <div class="formsec stack"><h3>Clients serviced</h3>
@@ -2531,11 +2540,11 @@ function dueBox(id){
   const sent=nv?((c.reminders||{})[nv]||{}):{}, st=k=>sent[k]?`sent ${esc(fmtDate(sent[k]))}`:"not sent yet";
   return `<div class="formsec stack" id="due-box" style="gap:8px">
     <div class="row" style="gap:10px;align-items:end">
-      <label class="field" style="flex:0 1 220px"><span>Drops finish / next scan due</span><input type="date" id="due-date" value="${esc(nv)}"></label>
+      <label class="field" style="flex:0 1 220px"><span>Treatment ends / next scan due</span><input type="date" id="due-date" value="${esc(nv)}"></label>
       <button type="button" class="primary small" data-act="duesave">Save</button>${nv?`<button type="button" class="ghost small" data-act="dueclear">Clear</button>`:""}
       <span class="grow small">${nv?(d<0?`<span class="chip warn">${-d} day${d===-1?"":"s"} past due</span>`:d===0?`<span class="chip acc">Due today</span>`:`<span class="chip">In ${d} day${d===1?"":"s"}</span>`):""} ${booked?`<span class="chip ok">Scan booked ${esc(fmtDate(booked.date))}</span>`:needsScan(c)?`<span class="chip acc">Needs a scan date</span>`:""}</span></div>
     <p class="small muted" style="margin:0">This isn't an appointment. ${autoOn("reminders")?"A reminder email goes out a week before and again on this date, asking them to fill in their Qest4 Scan Intake.":"Reminders for this date appear on your Home page."} When their form comes in, they show up under “Needs a scan date” on your Home page.</p>
-    ${nv?`<div class="row small muted" style="gap:6px">Reminders: week before ${st("week")} · drops finished ${st("day")}
+    ${nv?`<div class="row small muted" style="gap:6px">Reminders: week before ${st("week")} · treatment finished ${st("day")}
       <button type="button" class="ghost small" data-remind="${esc(id)}" data-kind="${d>0?"week":"day"}" data-date="${esc(nv)}">Email a reminder now</button></div>`:""}
     ${bottlesBox(id)}
   </div>`;
@@ -2550,14 +2559,14 @@ function bottlesBox(id){
         <label class="field" style="flex:0 1 180px"><span>Finishes</span><input type="date" data-bend value="${esc(b.end||"")}"></label>
         ${ok?(d<0?`<span class="chip warn">${-d} day${d===-1?"":"s"} past due</span>`:d===0?`<span class="chip acc">Due today</span>`:`<span class="chip">In ${d} day${d===1?"":"s"}</span>`):""}
         <button type="button" class="ghost small" data-act="bottledel" data-id="${esc(b.id)}">Remove</button></div>
-      ${ok?`<div class="row small muted" style="gap:6px">Reminders: week before ${st("week")} · drops finished ${st("day")}
+      ${ok?`<div class="row small muted" style="gap:6px">Reminders: week before ${st("week")} · treatment finished ${st("day")}
         <button type="button" class="ghost small" data-remind="${esc(id)}" data-kind="${d>0?"week":"day"}" data-date="${esc(b.end)}">Email a reminder now</button></div>`:""}</div>`; };
   return `<details class="hist" ${list.length?"open":""}><summary>${list.length?`Other bottles (${list.length})`:"Another bottle finishing on a different date?"}</summary>
     <div class="stack" style="gap:6px;margin-top:6px">
       ${list.length?`<label class="field" style="max-width:320px"><span>Name for the main bottle above <span class="muted">(optional, used in its reminder)</span></span><input id="b-main" value="${esc(c.mainBottle||"")}" placeholder="Constitutional remedy"></label>`:""}
       ${list.map(rowH).join("")}
       <div class="row" style="gap:8px"><button type="button" class="small" data-act="bottleadd">Add a bottle</button>${list.length?`<button type="button" class="primary small" data-act="bottlesave">Save bottles</button>`:""}</div>
-      <p class="small muted" style="margin:0">Each bottle gets its own reminder emails, a week before and on the day it finishes, naming the bottle (for example “your Liver support drops should be finishing up…”).</p>
+      <p class="small muted" style="margin:0">Each bottle gets its own reminder emails, a week before and on the day it finishes, naming the bottle (for example “your Liver support treatment should be finishing up…”).</p>
     </div></details>`;
 }
 function readBottles(){ return [...document.querySelectorAll("[data-bottle]")].map(el=>({id:el.dataset.bottle, name:el.querySelector("[data-bname]").value.trim().slice(0,60), end:el.querySelector("[data-bend]").value||""})); }
@@ -2573,7 +2582,7 @@ async function dueClick(e){
     try{ await S.db.doc("clients/"+id).update(patch); toast(a.dataset.act==="bottleadd"?"Bottle added: give it a name and finish date, then Save":a.dataset.act==="bottledel"?"Bottle removed":"Bottles saved"); }catch(e1){ toast("That didn't save. Please try again."); }
     return true; }
   if(a.dataset.dropsdue){ const list=apptsOf(c); const x=list.find(y=>y.id===a.dataset.dropsdue); if(!x) return true;
-    await S.db.doc("clients/"+id).update({appointments:list.filter(y=>y.id!==x.id), nextVisit:x.date}); toast(`Saved ${fmtDate(x.date)} as the drops-finish date, not a booked scan`); return true; }
+    await S.db.doc("clients/"+id).update({appointments:list.filter(y=>y.id!==x.id), nextVisit:x.date}); toast(`Saved ${fmtDate(x.date)} as the treatment-end date, not a booked scan`); return true; }
   const v=a.dataset.act==="dueclear" ? "" : ($("#due-date")?.value||"");
   if(a.dataset.act==="duesave" && !/^\d{4}-\d{2}-\d{2}$/.test(v)){ toast("Choose a date"); return true; }
   try{ await S.db.doc("clients/"+id).update({nextVisit:v}); toast(v?`Next scan due ${fmtDate(v)}`:"Cleared"); }catch(e1){ toast("That didn't save. Please try again."); }
@@ -2696,9 +2705,9 @@ function needsScan(c){
   const by=new Date(at+"T12:00:00"); by.setDate(by.getDate()+7); const q=c.qest||{};
   return {orderedAt:at, by:by.toISOString().slice(0,10), source:"form", delivery: q.delivery==="Shipped to me"?"ship":q.delivery?"imprint":"", zoom: /^yes/i.test(q.zoomThis||"") ? "yes" : q.zoomThis ? "no" : ""};
 }
-/* plain-English reason a client is or isn't on "Needs a scan date" */
+/* plain-English reason a client is or isn't on "Needs to be scheduled" (scans) */
 function scanNeedNote(c){
-  const n=needsScan(c); if(n) return `<div class="notice small">On <b>Needs a scan date</b> (form ${esc(fmtDate(n.orderedAt))}). Book their scan below, or tap Done on the Home card.</div>`;
+  const n=needsScan(c); if(n) return `<div class="notice small">On <b>Needs to be scheduled</b> (form ${esc(fmtDate(n.orderedAt))}). Book their scan below, or tap Done on the Home card.</div>`;
   const ms=x=>x?Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(x)?x+"T00:00:00":x)||0:0;
   const id=Object.keys(S.clients||{}).find(k=>S.clients[k]===c), work=(S.recentWork||{})[id]||"";
   const full=[c.qestSubmittedAt||"", c.qestCompletedAt||"", !c.qestSubmittedAt && c.qestStatus==="submitted" ? (c.qestUpdatedAt||"") : ""].sort((x,y)=>ms(x)-ms(y)).pop();
@@ -2710,7 +2719,16 @@ function scanNeedNote(c){
   else if(ms(c.scanDoneAt)>=ms(full)) why=`you tapped Done ${fmtWhen(c.scanDoneAt)}`;
   else if(ms(work)>=ms(full)) why=`a report, scan record or plan was saved ${fmtWhen(work)}, after their form`;
   else { const a=apptsOf(c).find(x=>x.type==="scan" && x.date>=full.slice(0,10)); why = a ? `a scan is on their Appointments for ${fmtDate(a.date)}` : "of something I can't see"; }
-  return `<p class="small muted">Not on Needs a scan date because ${esc(why)}.</p>`;
+  return `<p class="small muted">Not on Needs to be scheduled for a scan because ${esc(why)}.</p>`;
+}
+/* a homeopathy follow-up form that asked for a Zoom or phone consult, not booked yet */
+function fuNeed(c){
+  const n=c&&c.fuToSchedule; if(!n||!n.at) return null;
+  const ms=x=>{ if(!x) return 0; const v=Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(x)?x+"T00:00:00":x); return isNaN(v)?0:v; };
+  if(ms(c.fuDoneAt)>=ms(n.at)) return null;
+  if(apptsOf(c).some(a=>a.type==="consult" && (a.date||"")>=n.at.slice(0,10))) return null;
+  const ago=new Date(); ago.setDate(ago.getDate()-45); if(n.at < ago.toISOString()) return null;
+  return n;
 }
 function lastSubmitted(c){ return [c.intakeSubmittedAt||"", c.qestSubmittedAt||"", c.followupSubmittedAt||""].sort().pop(); }
 function isNewForm(c){ const t=lastSubmitted(c||{}); return t && t > (c.seenAt||"") ? 1 : 0; }
@@ -2815,7 +2833,8 @@ function detailsPane(id,c){
   return `<div class="stack">
     <div class="grid2">
       <label class="field"><span>Display name</span><input id="d-name" value="${esc(c.name||"")}" placeholder="${esc(nm)}"></label>
-      <label class="field"><span>Next scan due (drops finish)</span><input id="d-next" type="date" value="${esc(c.nextVisit||"")}"></label>
+      <label class="field"><span>Next scan due (treatment ends)</span><input id="d-next" type="date" value="${esc(c.nextVisit||"")}"></label>
+      <label class="field"><span>Next homeopathy follow-up</span><input id="d-hfu" type="date" value="${esc(c.hfuNext||"")}"></label>
       <label class="check" style="align-self:end"><input type="checkbox" id="d-zoom" ${c.zoomClient?"checked":""}><span>Usually has a Zoom consult with their scan <span class="small muted">(scan reminders invite them to set up the call)</span></span></label>
       ${famRole(id).fam?`<label class="check" style="align-self:end"><input type="checkbox" id="d-holder" ${famRole(id).holder?"checked":""}><span>Main person on this sign-in <span class="small muted">(emails speak to them directly; family members are mentioned by name)</span></span></label>`:""}
       <label class="field"><span>${mine?"Email they'll sign in with":"Email they sign in with"}</span><input id="d-email" type="email" inputmode="email" value="${esc(c.email || clientEmail(id))}" placeholder="name@example.com"></label>
@@ -2824,8 +2843,10 @@ function detailsPane(id,c){
       return `<p class="small muted">Changed their email? Type the new one and press Save details. Their portal sign-in moves to the new address and everything stays with them${fam.length?`, including ${esc(fam.join(", "))} on the same sign-in`:""}. From then on they sign in with the new email.</p>`; })()}
     <div class="row"><button type="button" class="primary" data-act="savedetails">Save details</button></div>
     ${c.nextVisit ? (()=>{ const sent=(c.reminders||{})[c.nextVisit]||{}; const st=k=>sent[k]?`sent ${esc(fmtDate(sent[k]))}`:"not sent yet";
-      return `<div class="small muted stack" style="gap:6px"><span>Scan reminders for ${esc(fmtDate(c.nextVisit))}: week before ${st("week")} · drops finished ${st("day")}. They appear at the top of your client list when due.</span>
-        <div class="row" style="gap:6px"><button type="button" class="small" data-remind="${esc(id)}" data-kind="week">Send week-before reminder now</button><button type="button" class="small" data-remind="${esc(id)}" data-kind="day">Send drops-finished reminder now</button></div></div>`; })() : ""}
+      return `<div class="small muted stack" style="gap:6px"><span>Scan reminders for ${esc(fmtDate(c.nextVisit))}: week before ${st("week")} · treatment finished ${st("day")}. They appear at the top of your client list when due.</span>
+        <div class="row" style="gap:6px"><button type="button" class="small" data-remind="${esc(id)}" data-kind="week">Send week-before reminder now</button><button type="button" class="small" data-remind="${esc(id)}" data-kind="day">Send treatment-finished reminder now</button></div></div>`; })() : ""}
+    ${c.hfuNext ? (()=>{ const sent=(c.hfuReminders||{})[c.hfuNext]||{}; const st=k=>sent[k]?`sent ${esc(fmtDate(sent[k]))}`:"not sent yet";
+      return `<p class="small muted" style="margin:0">Homeopathy follow-up reminders for ${esc(fmtDate(c.hfuNext))}${autoOn("hfuReminders")?"":" (switched off in Settings)"}: week before ${st("hweek")} · on the day ${st("hday")}. They ask ${esc(clientFirst(id)||"the client")} to schedule the consult and fill out the homeopathy follow-up form.</p>`; })() : ""}
     ${mine ? connect : id.includes("~") ? `<p class="small muted">Part of a family sign-in${clientEmail(id)?` (${esc(clientEmail(id))})`:""}${(()=>{ const sib=Object.keys(S.clients).filter(x=>x!==id && x.split("~")[0]===id.split("~")[0]); return sib.length?` with ${sib.map(x=>esc(clientName(x))).join(", ")}`:""; })()}. Plans and reports you share appear when that person signs in and chooses ${esc(nm)}.</p>` : `<p class="small muted">This client has a portal account. Plans you mark “Shared” appear for them when they open the portal.</p>`}
     ${emailHistory(id)}
     <div class="formsec stack"><h3>Remove client</h3>
@@ -3200,7 +3221,7 @@ function bindClients(){
       else if(act==="saveintake"){ const intake = readIntake("pi"); a.disabled=true; await S.db.doc("clients/"+S.sel).update({intake, intakeStatus: $("#pi-submitted").checked?"submitted":"draft", intakeUpdatedAt:new Date().toISOString()}); toast("Intake saved"); }
       else if(act==="saveqest"){ const qest = readIntake("ps", QEST); if(S.clients[S.sel]?.qest?.photoOnFile) qest.photoOnFile=true; if(qest.delivery===IMPRINT_REMOTE && S.imprintFor===S.sel && S.imprint) qest.imprintPic=`Uploaded ${fmtDate(S.imprintAt)}`; a.disabled=true; const done=$("#ps-submitted").checked, was=S.clients[S.sel]||{}, nowIso=new Date().toISOString(); await S.db.doc("clients/"+S.sel).update({qest, qestStatus: done?"submitted":"draft", qestUpdatedAt:nowIso, ...(done && was.qestStatus!=="submitted" ? {qestCompletedAt:nowIso} : {})}); toast("Qest4 form saved"); }
       else if(act==="savenotes"){ a.disabled=true; await S.db.doc("notes/"+S.sel).set({text:$("#notesBox").value, updatedAt:new Date().toISOString()}); a.disabled=false; toast("Notes saved"); }
-      else if(act==="savedetails"){ const patch={name:$("#d-name").value.trim()}; const dn=$("#d-next"); if(dn) patch.nextVisit=dn.value||""; const dz=$("#d-zoom"); if(dz) patch.zoomClient=dz.checked; const dh=$("#d-holder"); if(dh){ patch.accountHolder=dh.checked; if(dh.checked){ const base=S.sel.split("~")[0]; for(const x of Object.keys(S.clients)) if(x!==S.sel && (x===base||x.startsWith(base+"~")) && S.clients[x].accountHolder) await S.db.doc("clients/"+x).update({accountHolder:false}); } } const de=$("#d-email"); let movedTo=""; if(de){ const v=de.value.trim(); if(v && !/^\S+@\S+\.\S+$/.test(v)){ toast("That email doesn't look right"); return; }
+      else if(act==="savedetails"){ const patch={name:$("#d-name").value.trim()}; const dn=$("#d-next"); if(dn) patch.nextVisit=dn.value||""; const dhf=$("#d-hfu"); if(dhf) patch.hfuNext=dhf.value||""; const dz=$("#d-zoom"); if(dz) patch.zoomClient=dz.checked; const dh=$("#d-holder"); if(dh){ patch.accountHolder=dh.checked; if(dh.checked){ const base=S.sel.split("~")[0]; for(const x of Object.keys(S.clients)) if(x!==S.sel && (x===base||x.startsWith(base+"~")) && S.clients[x].accountHolder) await S.db.doc("clients/"+x).update({accountHolder:false}); } } const de=$("#d-email"); let movedTo=""; if(de){ const v=de.value.trim(); if(v && !/^\S+@\S+\.\S+$/.test(v)){ toast("That email doesn't look right"); return; }
           if(S.sel.startsWith("c-")) patch.email=v;
           else if(v.toLowerCase()!==clientEmail(S.sel).trim().toLowerCase()){ if(!v){ toast("A client who signs in needs an email"); return; }
             a.disabled=true; const { error } = await SB.rpc("admin_change_client_email", { client_id: S.sel, new_email: v }); a.disabled=false;
@@ -3908,7 +3929,7 @@ async function scanFollowThrough(sc){
   const w=parseFloat(d.weeks), st=d.startDate||d.scanDate;
   if(w>0 && st){ const end=new Date(st+"T12:00:00"); end.setDate(end.getDate()+Math.round(w*7)); const e=end.toISOString().slice(0,10);
     if(e>today() && e!==c.nextVisit && (!c.nextVisit || c.nextVisit<e || c.nextVisitFrom===sc.id)){ patch.nextVisit=e; patch.nextVisitFrom=sc.id; } }
-  if(Object.keys(patch).length){ await S.db.doc("clients/"+id).update(patch); if(!S.scanEndToast || S.scanEndToast!==patch.nextVisit){ S.scanEndToast=patch.nextVisit; toast(`Next scan due (drops finish) set to ${fmtDate(patch.nextVisit)}`); } }
+  if(Object.keys(patch).length){ await S.db.doc("clients/"+id).update(patch); if(!S.scanEndToast || S.scanEndToast!==patch.nextVisit){ S.scanEndToast=patch.nextVisit; toast(`Next scan due (treatment ends) set to ${fmtDate(patch.nextVisit)}`); } }
 }
 async function saveScan(){
   const sc=S.scan; if(!sc) return; clearTimeout(SCAN_T); readScanForm();
@@ -4946,7 +4967,7 @@ function templatesSection(){
       <label class="field"><span>Template name (only you see this)</span><input id="tp-name" value="${esc(ed.name||"")}" placeholder="e.g. Appointment confirmation"></label>
       <label class="field"><span>Subject</span><input id="tp-subj" value="${esc(ed.subject||"")}"></label>
       <label class="field"><span>Message</span><textarea id="tp-body" style="min-height:180px">${esc(ed.body||"")}</textarea></label>
-      <p class="small muted">These fill in automatically: <span class="mono">{first}</span> first name, <span class="mono">{name}</span> full name, <span class="mono">{nextScan}</span> their booked scan (or, if none is booked yet, the date their drops finish), <span class="mono">{portal}</span> portal address, <span class="mono">{signature}</span> your signature, <span class="mono">{followup}</span> link to their follow-up form, <span class="mono">{appointment}</span> their next consult (or appointment) date and time.</p>
+      <p class="small muted">These fill in automatically: <span class="mono">{first}</span> first name, <span class="mono">{name}</span> full name, <span class="mono">{nextScan}</span> their booked scan (or, if none is booked yet, the date their treatment ends), <span class="mono">{portal}</span> portal address, <span class="mono">{signature}</span> your signature, <span class="mono">{followup}</span> link to their follow-up form, <span class="mono">{appointment}</span> their next consult (or appointment) date and time.</p>
       <div class="row"><button type="button" class="primary" data-act="tplsave">Save template</button><button type="button" data-act="tplcancel">Cancel</button></div></div>` : "";
   return `<div class="formsec stack">
       <h3>Email templates</h3>
@@ -5107,7 +5128,7 @@ function clientHome(first){
   const cards=[];
   // get started: their price and a way into the Qest4 form, until this scan's form is in
   if(!formIn){ const P=myPricing(), low=priceEstimate(P,false,false);
-    cards.push(`<section class="dash-card"><div class="head"><h2>Get started with Qest4</h2>${P.tier==="founding"?'<span class="chip">RFH Subscriber</span>':""}</div>
+    cards.push(`<section class="dash-card"><div class="head"><h2>Get started with Qest4</h2>${TIER_CHIP[P.tier]?`<span class="chip">${TIER_CHIP[P.tier].replace(/ discount$/,"")}</span>`:""}</div>
       <p class="small" style="margin:0">See your pricing and start your intake for your next scan. Your price is based on the options you choose.</p>
       <div><span class="small muted">Scans with balancing treatment from</span><br><b style="font-size:24px">${money(low.total)}</b></div>
       <div class="row" style="gap:8px"><button type="button" class="primary" data-dash="form-qest-new">Start my Qest4 form</button><button type="button" class="ghost" data-cv2="billing">See all prices</button></div></section>`); }
@@ -5228,7 +5249,7 @@ function renderClient(){
       const r=S.myRec||{}; if(!S.fuKind) S.fuKind = (r.qestSubmittedAt && !(r.intakeSubmittedAt && (r.followupHistory||[]).some(h=>!fuIsQ(h)))) ? "qest" : r.intakeSubmittedAt ? "homeo" : "qest";
       const fq=S.fuKind==="qest", mine=(r.followupHistory||[]).filter(h=>h.by!=="practitioner" && fuIsQ(h)===fq), lastFu=mine.slice(-1)[0];
       const pick=`<div class="fu-pick">
-        <button type="button" data-fukind="qest" aria-pressed="${fq}"><b>Qest4 check-in</b><span class="small muted">How you're doing on your drops between scans</span></button>
+        <button type="button" data-fukind="qest" aria-pressed="${fq}"><b>Qest4 check-in</b><span class="small muted">How you're doing on your treatment between scans</span></button>
         <button type="button" data-fukind="homeo" aria-pressed="${!fq}"><b>Homeopathy follow-up</b><span class="small muted">Before your homeopathy follow-up session</span></button></div>`;
       const nm=r.followup?.fullName||r.intake?.fullName||r.qest?.fullName||"";
       body = `${seg}<div class="sheet stack">
@@ -5331,6 +5352,7 @@ function renderClient(){
     if(submit) patch[key+"SubmittedAt"] = now;
     if(isQ && submit && !(S.myRec?.appointments||[]).some(a=>a.type==="scan" && a.date>=today()) && !S.myRec?.scanToSchedule){
       const by=new Date(); by.setDate(by.getDate()+7); patch.scanToSchedule = {orderedAt:today(), at:now, by:by.toISOString().slice(0,10), source:"form", delivery: vals.delivery==="Shipped to me"?"ship":vals.delivery?"imprint":"", zoom: /^yes/i.test(vals.zoomThis||"") ? "yes" : vals.zoomThis ? "no" : ""}; }
+    if(isF && submit && !fq) patch.fuToSchedule = vals.fuHow && vals.fuHow!==FU_HOW[2] ? {at:now, how:/phone/i.test(vals.fuHow)?"Phone":"Zoom"} : null;
     if(isF && submit) patch.followupHistory = [...(S.myRec?.followupHistory||[]), {form:vals, submittedAt:now, ...(fq?{kind:"qest"}:{})}].slice(-60);
     try{
       const who=S.who||S.me;
