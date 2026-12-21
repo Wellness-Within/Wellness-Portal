@@ -1029,7 +1029,7 @@ function welcomeMsg(id, email){
   if(others.length) L.push(`Near the top of the page you'll see ${names.length===2?"both":"all"} of your names. Tap a name to see that person's forms, treatment plans and reports.`, "");
   L.push("What you'll find:", "\u2022 Treatment plans: each remedy, how often to take it and for how long, with a PDF and a dose calendar you can print. Earlier plans are kept under Previous plans.", "\u2022 My forms: your intake and follow-up forms.", "\u2022 My reports: your scan reports, when you have them.", "\u2022 Messages: write to me anytime. My replies also come to your email, so you don't have to keep logging in to check.", "\u2022 Home: your next appointment and anything that needs your attention.", "",
     "If anything doesn't work or looks confusing, just reply and I'll help.", "");
-  if(email) L.push(emailSign()); else L.push("Warmly,", "Dawn");
+  if(email) L.push(emailSign());
   return L.join("\n");
 }
 /* draft invoice made automatically when Dawn finishes a scan session (dated the scan day); she reviews it before it's sent */
@@ -1066,7 +1066,7 @@ async function sendBooked(key, type, date){
   let body;
   if(type==="scan") body=scanScheduledMsg(to, a, group, true);
   else { const first=clientFirst(to), when=apptWhen(a,true), zoom=isZoom(a);
-    body=[`Hi ${first && first!=="Unnamed" ? first : "there"},`, "", `You're booked for a ${APPT_TYPES[type]||"session"} on ${when}.`, "", zoom?"We'll meet on Zoom. You'll find a Join Zoom button on your Home page in the portal when it's time.":a.how?`We'll connect by ${a.how.toLowerCase()}.`:"", ...(a.note?[a.note,""]:[]), "If you need to change the time, just reply here.", "", "Warmly,", "Dawn"].filter((x,i,arr)=>x!==""||arr[i-1]!=="").join("\n"); }
+    body=[`Hi ${first && first!=="Unnamed" ? first : "there"},`, "", `You're booked for a ${APPT_TYPES[type]||"session"} on ${when}.`, "", zoom?"We'll meet on Zoom. You'll find a Join Zoom button on your Home page in the portal when it's time.":a.how?`We'll connect by ${a.how.toLowerCase()}.`:"", ...(a.note?[a.note,""]:[]), "If you need to change the time, just reply here."].filter((x,i,arr)=>x!==""||arr[i-1]!=="").join("\n"); }
   if(await sendMsg(to, "dawn", body)) toast(`${clientFirst(to)||"The client"} has been emailed about ${group.length>1?"their appointments":"the appointment"}`);
 }
 window.addEventListener("beforeunload", e=>{ if(Object.keys(S.bookedQ||{}).length){ e.preventDefault(); e.returnValue=""; } });
@@ -1088,7 +1088,7 @@ function scanScheduledMsg(id, appt, group, withNotes){
         : `Thank you for the remote imprint medium picture${n>1?"s":""} you've sent. For anyone who hasn't sent one yet, please prepare your imprint medium and send me a picture before your scan day.`, ""); return true; })());
   else if(d==="imprint") L.push(`For your remote imprint, please prepare your ${rx==="pellets"?"jar of blank pellets":rx==="liquid drops"?"2 oz bottle (alcohol and water)":"2 oz bottle or jar of blank pellets"} and send me a picture before your scan day.`, "");
   if(d==="none") L.push("This is a scan with reports only, with no balancing treatment afterward.", "");
-  L.push(d==="none" ? "After your scan, your reports will be waiting for you here in the portal, and I'll let you know as soon as they're ready." : "After your scan, your reports and treatment plan will be waiting for you here in the portal, and I'll let you know as soon as they're ready.", "", "If you have any questions before then, just reply here.", "", "Warmly,", "Dawn");
+  L.push(d==="none" ? "After your scan, your reports will be waiting for you here in the portal, and I'll let you know as soon as they're ready." : "After your scan, your reports and treatment plan will be waiting for you here in the portal, and I'll let you know as soon as they're ready.", "", "If you have any questions before then, just reply here.");
   return L.join("\n");
 }
 function nextFollowAppt(c){ const ups=upcomingAppts(c); return ups.find(a=>a.type==="consult") || ups[0] || null; }
@@ -2074,9 +2074,9 @@ function autoMailSamples(k){
       case "plans": return [S1("When you share a treatment plan", {subject:"Your treatment plan is ready", text:`Hi Jane,\n\nYour treatment plan is ready in your client portal under "Treatment plans", with how often to take each remedy and for how long:\nhttps://portal.dawnspain.com\n\nSign in with this email address (${to}).\n\nIf anything is unclear, or you notice changes you'd like to share as you go, just reply to this email.\n\n${PV_SIGN}`})];
       case "welcome": return [S1("New client, remote imprint order", {subject:"Thank you for your Qest4 scan order: next steps", text:`Hi Jane,\n\nThank you for your order! Here's what happens next.\n\n1. Fill out your Qest4 Scan Intake (your pre-scan form) and add your photo in your client portal:\nhttps://portal.dawnspain.com/#qest\nSign in with this email address (${to}). No password is needed; we'll email you a sign-in link.\n\n2. Prepare your remote balancing treatment: a 2 oz bottle with alcohol (vodka works well) topped with filtered or bottled water, or a small glass jar of blank pellets. Set it aside, add a photo of it in the form, and leave it in place until I let you know the imprint is complete.\n\n3. I'll do your scan within 7 days of receiving your form and photo, and your reports will be waiting in your portal under "My reports". \n\nIf you have any questions, just reply to this email or text me at ${PRACTICE.phone}.\n\n${PV_SIGN}`})];
       case "receipts": return [S1("Paid in full through Square (also sent as a formatted receipt)", {subject:"Receipt for invoice #1042", text:`Hi Jane,\n\nThank you! I received your payment of $150.00 on ${new Date().toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"})} by Square for invoice #1042.\n\nThis invoice is now paid in full.\n\nYou can see your invoices any time in your client portal under Billing:\nhttps://portal.dawnspain.com/#billing\n\n${PV_SIGN}`})];
-      case "shipTrack": return [S1("When you add a tracking number", pvMsg(["Hi Jane,", "", "Your balancing treatment is on its way!", "", "Tracking number: 9400111899223344556677", `Track it here: ${trackUrl("9400111899223344556677")}`, "", "Let me know when it arrives, or if you have any questions.", "", "Warmly,", "Dawn"].join("\n"), to))];
+      case "shipTrack": return [S1("When you add a tracking number", pvMsg(["Hi Jane,", "", "Your balancing treatment is on its way!", "", "Tracking number: 9400111899223344556677", `Track it here: ${trackUrl("9400111899223344556677")}`, "", "Let me know when it arrives, or if you have any questions."].join("\n"), to))];
       case "apptBooked": return [S1("When you book a scan (remote imprint, no picture sent yet)", pvMsg(scanScheduledMsg(id, scan, [{id, a:scan}], true), to)),
-        S1("When you book a consult", pvMsg([`Hi Jane,`, "", `You're booked for a ${APPT_TYPES.consult} on ${apptWhen(consult,true)}.`, "", "We'll meet on Zoom. You'll find a Join Zoom button on your Home page in the portal when it's time.", "", "If you need to change the time, just reply here.", "", "Warmly,", "Dawn"].join("\n"), to))];
+        S1("When you book a consult", pvMsg([`Hi Jane,`, "", `You're booked for a ${APPT_TYPES.consult} on ${apptWhen(consult,true)}.`, "", "We'll meet on Zoom. You'll find a Join Zoom button on your Home page in the portal when it's time.", "", "If you need to change the time, just reply here."].join("\n"), to))];
       case "portalWelcome": return [S1("New client added", pvMsg(welcomeMsg(id), to))];
     }
     return [];
@@ -3195,7 +3195,7 @@ function bindClients(){
     const at = e.target.closest("[data-apptrack]"); if(at){ const id=S.sel, list=apptsOf(S.clients[id]); const a=list.find(x=>x.id===at.dataset.apptrack); const v=($("#trk-"+CSS.escape(at.dataset.apptrack))?.value||"").trim().replace(/\s+/g,"");
       if(!a) return; if(!v){ toast("Type the tracking number first"); return; } const first=!a.tracking; a.tracking=v; at.disabled=true; await saveAppts(id, list);
       if(autoOn("shipTrack") && S.settings.autoEmail && clientEmail(id)){ const fn=clientFirst(id);
-        await sendMsg(id, "dawn", [`Hi ${fn && fn!=="Unnamed" ? fn : "there"},`, "", first?"Your balancing treatment is on its way!":"Here's the updated tracking number for your balancing treatment.", "", `Tracking number: ${v}`, `Track it here: ${trackUrl(v)}`, "", "Let me know when it arrives, or if you have any questions.", "", "Warmly,", "Dawn"].join("\n"));
+        await sendMsg(id, "dawn", [`Hi ${fn && fn!=="Unnamed" ? fn : "there"},`, "", first?"Your balancing treatment is on its way!":"Here's the updated tracking number for your balancing treatment.", "", `Tracking number: ${v}`, `Track it here: ${trackUrl(v)}`, "", "Let me know when it arrives, or if you have any questions."].join("\n"));
         toast("Tracking saved, and they've been emailed it"); } else toast("Tracking number saved"); return; }
     const as = e.target.closest("[data-apptship]"); if(as){ const list=apptsOf(S.clients[S.sel]); const a=list.find(x=>x.id===as.dataset.apptship); if(a){ if(as.dataset.undo) delete a.shippedAt; else a.shippedAt=today(); await saveAppts(S.sel, list); toast(as.dataset.undo?"Marked not shipped":"Marked as shipped"); } return; }
     const ai = e.target.closest("[data-apptics]"); if(ai){ const a=apptsOf(S.clients[S.sel]).find(x=>x.id===ai.dataset.apptics); if(a) apptIcs(a, clientName(S.sel)); return; }
