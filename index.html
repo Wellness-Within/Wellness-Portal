@@ -4036,8 +4036,26 @@ async function fillForm(url, fields){
   if(missing.length) console.warn("PDF fields not filled:", missing);
   return new Blob([await pdf.save()], {type:"application/pdf"});
 }
-const recordPdf = anon => fillForm("forms/scan-session-record.pdf", recordFields(S.scan.data, anon));
-const consultPdf = anon => fillForm("forms/pre-scan-consult-notes.pdf", consultFields(S.scan.data, anon).filter((x,i,arr)=>!(anon && x[0]==="Shipping_address_(if_shipping)_28" && arr.findIndex(y=>y[0]===x[0])!==i)));
+/* Names typed inside comments and notes: the anonymized copies show the Case ID instead. */
+const NICKNAMES = ["john,jonathan,johnathan,johnny,jon,jack","william,will,willy,willie,bill,billy,liam","robert,rob,robbie,bob,bobby","richard,rich,richie,rick,ricky,dick","james,jim,jimmy,jamie","joseph,joe,joey","michael,mike,mikey,mick","thomas,tom,tommy","charles,charlie,chuck,chas","edward,ed,eddie,ted,teddy,ned","theodore,theo,ted,teddy","daniel,dan,danny","david,dave,davey","matthew,matt,matty","anthony,tony","andrew,andy,drew","nicholas,nick,nicky","christopher,chris,topher,kit","benjamin,ben,benny,benji","samuel,samantha,sam,sammy","alexander,alexandra,alex,lexi,sandy,xander,zander","joshua,josh","jacob,jake","zachary,zach,zack","timothy,tim,timmy","steven,stephen,steve","kenneth,ken,kenny","ronald,ron,ronnie","donald,don,donnie","gregory,greg","lawrence,larry","patrick,patricia,pat,patty,patti,trish,tricia","elizabeth,liz,lizzie,beth,betsy,betty,eliza,libby,ellie","katherine,catherine,kathryn,kate,katie,kathy,cathy,kat,kay","margaret,maggie,meg,peggy,marge","jennifer,jen,jenny,jenn","jessica,jess,jessie","rebecca,becca,becky","deborah,debra,deb,debbie","susan,suzanne,sue,susie,suzy","barbara,barb,barbie","kimberly,kim","victoria,vicki,vicky,tori","christina,christine,tina,chris,chrissy","amanda,mandy","abigail,abby,gail","jacqueline,jackie","pamela,pam","cynthia,cindy","sandra,sandy","judith,judy","madeline,madeleine,maddie","isabella,isabel,bella,izzy","natalie,nat","nathan,nathaniel,nate","philip,phillip,phil","raymond,ray","gerald,jerry","peter,pete","vincent,vince,vinny","frederick,fred,freddie","leonard,leo,lenny","henry,hank,harry"].map(x=>x.split(","));
+// Names that are also everyday words are only replaced when capitalized ("Will", not "will").
+const WORD_NAMES = new Set("will,bill,rob,rich,jack,mark,grace,hope,joy,faith,may,april,june,summer,autumn,rose,lily,ivy,violet,dawn,ray,pat,sue,drew,chase,grant,hunter,mason,cooper,carter,frank,art,gene,dean,guy,sky,skye,river,brook,rain,sage,olive,pearl,ruby,amber,jade,crystal,angel,faye,don,nick,mike,matt,barb,beth,sandy,kit,josh,peg,king,young,white,black,brown,green,gray,long,short,small,little,day,wood,woods,stone,hill,lake,field,fields,bush,price,love,best,strong,wise,sharp,cook,baker,bacon,rice,berry,cherry,bird,wolf,fox,winter,winters,snow,frost,cold,heart,head,hand,foot,back,chance,case,page,bell,ball,cross,church,power,powers,waters,banks,parks,park,house,rivers,reed,wells,spain,wells,ward,ed,dick,hall,major,noble,moon,star,sunny".split(","));
+function anonymizer(id, caseId){
+  const c=S.clients[id]||{}, words=new Set(), add=n=>String(n||"").replace(/\S*@\S*/g," ").split(/[^\p{L}\p{M}]+/u).forEach(w=>{ if(w.length>1) words.add(w.toLowerCase()); });
+  [c.name, S.profiles?.[id]?.name, S.scan?.data?.clientName, c.nickname, c.intake?.preferredName, c.intake?.nickname, c.intake?.fullName, c.qest?.fullName, c.qest?.signature, c.followup?.fullName].forEach(add);
+  [...words].forEach(w=>NICKNAMES.forEach(g=>{ if(g.includes(w)) g.forEach(x=>words.add(x)); }));
+  ["mr","mrs","ms","miss","dr","jr","sr","ii","iii","iv","de","la","le","van","von","der","den","del","di","da","unnamed","client","mom","mum","dad","for","and"].forEach(w=>words.delete(w));
+  const tag=caseId||"the client", list=[...words].sort((a,b)=>b.length-a.length);
+  if(!list.length) return t=>t;
+  const cap=w=>w[0].toUpperCase()+w.slice(1), any=w=>[...w].map(ch=>ch.toLowerCase()===ch.toUpperCase()?ch:`[${ch.toLowerCase()}${ch.toUpperCase()}]`).join("");
+  const alts=list.map(w=>WORD_NAMES.has(w)||w.length<3 ? `${cap(w)}|${w.toUpperCase()}` : any(w)+"(?:ny|nie|ie|y)?").join("|");
+  const one=`(?<![\\p{L}\\p{M}])(?:${alts})(?![\\p{L}\\p{M}])`, rx=new RegExp(`${one}(?:[ \\t]+(?:\\p{Lu}\\.?[ \\t]+)?${one})*`,"gu");
+  return t=>typeof t==="string" ? t.replace(rx, tag) : t;
+}
+const anonForm = (q, fix) => Object.fromEntries(Object.entries(q).map(([k,v])=>{ const f=QEST.flatMap(s=>s.fields).find(x=>x.id===k); return [k, f && (f.type==="textarea"||f.type==="text") ? fix(v) : v]; }));
+const anonScan = d => { const fix=anonymizer(S.scan.clientId, d.caseId), o={...d}; ["special","impNotes","notes","cNotes","cItem"].forEach(k=>{ o[k]=fix(o[k]); }); return o; };
+const recordPdf = anon => fillForm("forms/scan-session-record.pdf", recordFields(anon?anonScan(S.scan.data):S.scan.data, anon));
+const consultPdf = anon => fillForm("forms/pre-scan-consult-notes.pdf", consultFields(anon?anonScan(S.scan.data):S.scan.data, anon).filter((x,i,arr)=>!(anon && x[0]==="Shipping_address_(if_shipping)_28" && arr.findIndex(y=>y[0]===x[0])!==i)));
 function ageFrom(dob){ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(dob||""); if(!m) return ""; const t=new Date(); let a=t.getFullYear()-m[1]; if(t.getMonth()+1<+m[2]||(t.getMonth()+1===+m[2]&&t.getDate()<+m[3])) a--; return a>0&&a<120?String(a):""; }
 // Everything on the Qest4 form goes to QCIS except who and where the client is.
 const QEST_PRIVATE = ["fullName","dob","email","phone","street","city","state","zip","shipDifferent","shipStreet","shipCity","shipState","shipZip","signature","sigDate"];
@@ -4045,7 +4063,7 @@ const QEST_ANON = QEST.map(sec=>{ const fields=sec.fields.filter(f=>!QEST_PRIVAT
   return sec.fields.some(f=>f.id==="fullName") ? {...sec, sec:"About the client", fields:[{id:"age",label:"Age",type:"text"}, ...fields]} : {...sec, fields}; }).filter(sec=>sec.fields.length);
 async function scanCsvBlob(){ const d=S.scan.data; if(!d.csv) return null; const { data, error } = await SB.storage.from(FILE_BUCKET).download(d.csv.path); if(error) throw error; return data; }
 function qestPdfForScan(anon){ const id=S.scan.clientId, c=S.clients[id]||{};
-  if(anon){ const q=c.qest||{}; return formPdf(QEST_ANON, {...q, age:ageFrom(q.dob)}, {kind:"Qest4 Scan Intake", who:S.scan.data.caseId||"Case ID not entered", date:c.qestSubmittedAt||q.sigDate, photo:"", imprint:q.delivery===IMPRINT_REMOTE && S.imprintFor===id ? S.imprint : ""}); }
+  if(anon){ const q=c.qest||{}; return formPdf(QEST_ANON, {...anonForm(q, anonymizer(id, S.scan.data.caseId)), age:ageFrom(q.dob)}, {kind:"Qest4 Scan Intake", who:S.scan.data.caseId||"Case ID not entered", date:c.qestSubmittedAt||q.sigDate, photo:"", imprint:q.delivery===IMPRINT_REMOTE && S.imprintFor===id ? S.imprint : ""}); }
   return formPdf(QEST, c.qest||{}, {kind:"Qest4 Scan Intake", who:clientName(id), date:c.qestSubmittedAt||c.qest?.sigDate, photo:S.photoFor===id?S.photo:"", imprint:(c.qest||{}).delivery===IMPRINT_REMOTE && S.imprintFor===id ? S.imprint : ""}); }
 function hasConsult(d){ return !!(d.cNotes || (d.cSearch||[]).some(Boolean) || (d.cScanrem||[]).some(r=>r&&(r.scans||r.rems)) || d.cItem || d.cShip || Object.values(d.cInto||{}).some(Boolean) || Object.values(d.cDel||{}).some(Boolean)); }
 
