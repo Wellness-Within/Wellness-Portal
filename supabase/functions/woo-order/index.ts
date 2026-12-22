@@ -36,6 +36,9 @@ async function signatureOk(raw: Uint8Array, sig: string) {
 }
 const save = (path: string, data: Rec) => db.from("docs").upsert({ path, parent: path.slice(0, path.lastIndexOf("/")), id: path.slice(path.lastIndexOf("/") + 1), data, updated_at: new Date().toISOString() });
 
+// Email history on the client record: the newest 20 keep the wording that was sent, older ones keep date and subject.
+const keepText = (log: Rec[]) => log.slice(0, 50).map((e, i) => { if (i < 20) return e; const { text: _t, ...rest } = e; return rest; });
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("POST only", { status: 405 });
   const raw = new Uint8Array(await req.arrayBuffer());
@@ -128,7 +131,7 @@ Deno.serve(async (req) => {
       try {
         const mail = nodemailer.createTransport({ host: "smtp.hostinger.com", port: 465, secure: true, auth: { user: Deno.env.get("SMTP_USER"), pass: Deno.env.get("SMTP_PASS") } });
         await mail.sendMail({ from: `"Dawn Spain, Wellness From Within" <${Deno.env.get("SMTP_USER")}>`, replyTo: "wellnessfromwithin@icloud.com", to, subject, text });
-        const log = [{ at: new Date().toISOString(), subject, kind: "welcome" }, ...(rec.emailLog || [])].slice(0, 50);
+        const log = keepText([{ at: new Date().toISOString(), subject, kind: "welcome", to, text: text.slice(0, 6000) }, ...(rec.emailLog || [])]);
         await db.rpc("doc_merge", { p_path: "clients/" + cid, p_data: { emailLog: log } });
       } catch (e) { console.error("welcome email failed", (e as Error)?.message); }
     }

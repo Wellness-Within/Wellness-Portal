@@ -76,6 +76,9 @@ async function notifyDawn(path: string, form: string) {
   return new Response("bad request", { status: 400 });
 }
 
+// Email history on the client record: the newest 20 keep the wording that was sent, older ones keep date and subject.
+const keepText = (log: Rec[]) => log.slice(0, 50).map((e, i) => { if (i < 20) return e; const { text: _t, ...rest } = e; return rest; });
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return new Response("POST only", { status: 405 });
@@ -128,7 +131,7 @@ ${PORTAL}
   const now = new Date().toISOString();
   const r1 = await db.rpc("doc_merge", { p_path: path, p_data: { emailedAt: now } });
   if (r1.error) console.error("mark failed", r1.error.message);
-  const log = [{ at: now, subject, kind: "auto" }, ...(rec.emailLog || [])].slice(0, 50);
+  const log = keepText([{ at: now, subject, kind: "auto", to, text: text.slice(0, 6000) }, ...(rec.emailLog || [])]);
   const r2 = await db.rpc("doc_merge", { p_path: "clients/" + cid, p_data: { emailLog: log } });
   if (r2.error) console.error("log failed", r2.error.message);
   return Response.json({ sent: true });

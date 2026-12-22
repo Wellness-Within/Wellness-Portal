@@ -35,6 +35,21 @@ function invMath(v: Rec) {
   const total = r2(Math.max(0, sub - disc)); const paid = r2((v.payments || []).reduce((t: number, x: Rec) => t + (+x.amount || 0), 0));
   return { sub, disc, total, paid, bal: r2(total - paid) };
 }
+// Email history on the client record: the newest 20 keep the wording that was sent, older ones keep date and subject.
+const keepText = (log: Rec[]) => log.slice(0, 50).map((e, i) => { if (i < 20) return e; const { text: _t, ...rest } = e; return rest; });
+const firstOf = (d: Rec) => String(d?.intake?.nickname || d?.intake?.preferredName || d?.intake?.fullName || d?.qest?.fullName || d?.name || "").trim().split(/\s+/)[0] || "";
+// Family account: a receipt says hello to the person behind the sign-in (same rules as client-mail).
+async function helloName(cid: string, rec: Rec, to: string) {
+  const base = cid.split("~")[0];
+  const { data } = await db.from("docs").select("id,data").eq("parent", "clients").or(`id.eq.${base},id.like.${base}~*`);
+  const rows: Rec[] = data || [];
+  const people = rows.filter((r) => r.id.includes("~") || !rows.some((x) => x.id.startsWith(r.id + "~")) || r.data?.intakeSubmittedAt || r.data?.qestSubmittedAt || r.data?.followupSubmittedAt || r.data?.name || r.data?.nextVisit || (r.data?.appointments || []).length);
+  if (people.length < 2) return firstOf(rec) || "there";
+  let h = people.find((r) => r.data?.accountHolder) || people.find((r) => r.id === base);
+  if (!h) { const local = to.toLowerCase().split("@")[0].replace(/[^a-z]/g, ""); h = people.map((r) => ({ r, f: firstOf(r.data).toLowerCase().replace(/[^a-z]/g, "") })).filter((o) => o.f.length >= 3 && local.includes(o.f)).sort((a, b) => b.f.length - a.f.length)[0]?.r; }
+  if (!h) { const own = people.filter((r) => r.data?.source !== "portal-family"); if (own.length === 1) h = own[0]; }
+  return (h && firstOf(h.data)) || "there";
+}
 async function autoReceipt(invId: string, v: Rec, p: Rec) {
   try {
     const settings = (await get("settings/practice")) || {};
@@ -43,7 +58,7 @@ async function autoReceipt(invId: string, v: Rec, p: Rec) {
     let to = emailsOf(rec)[0] || "";
     if (!to && String(v.clientId).includes("~")) to = emailsOf((await get("clients/" + String(v.clientId).split("~")[0])) || {})[0] || "";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return;
-    const nm = String(rec.intake?.nickname || rec.intake?.preferredName || rec.intake?.fullName || rec.qest?.fullName || rec.name || "").trim().split(/\s+/)[0] || "there";
+    const nm = await helloName(String(v.clientId), rec, to);
     const m = invMath(v);
     const td = "padding:9px 6px;border-bottom:1px solid #eee;font-size:14px;vertical-align:top";
     const rows = (v.items || []).map((i: Rec) => `<tr><td style="${td}">${esc(i.desc || "Item")}${(+i.qty || 1) > 1 && i.kind !== "discount" ? `<div style="font-size:12px;color:#777">${esc(i.qty)} × ${esc(money(i.price))}</div>` : ""}</td><td style="${td};color:#555">${esc(i.for || "")}</td><td style="${td};text-align:right;white-space:nowrap${i.kind === "discount" ? ";color:#2e7d4f" : ""}">${i.credit ? "Prepaid" : esc(money(lineAmt(i)))}</td></tr>`).join("");
@@ -69,7 +84,7 @@ async function autoReceipt(invId: string, v: Rec, p: Rec) {
     const text = `Hi ${nm},\n\nThank you! I received your payment of ${money(p.amount)} on ${fmtDate(p.date)} by Square for invoice #${v.number}.\n\n${m.bal <= 0 ? "This invoice is now paid in full." : `Remaining balance: ${money(m.bal)}.`}\n\nYou can see your invoices any time in your client portal under Billing:\nhttps://portal.dawnspain.com/#billing\n\nWith warmth,\n\nDawn Spain, PHom\nWellness From Within\nA Roaring Fork Homeopathy Associate\n252-626-4104\nwww.dawnspain.com`;
     const mail = nodemailer.createTransport({ host: "smtp.hostinger.com", port: 465, secure: true, auth: { user: Deno.env.get("SMTP_USER"), pass: Deno.env.get("SMTP_PASS") } });
     await mail.sendMail({ from: `"Dawn Spain, Wellness From Within" <${Deno.env.get("SMTP_USER")}>`, replyTo: "wellnessfromwithin@icloud.com", to, subject, text, html });
-    await merge("clients/" + v.clientId, { emailLog: [{ at: new Date().toISOString(), subject, kind: "receipt" }, ...(rec.emailLog || [])].slice(0, 50) });
+    await merge("clients/" + v.clientId, { emailLog: keepText([{ at: new Date().toISOString(), subject, kind: "receipt", to, text: text.slice(0, 6000) }, ...(rec.emailLog || [])]) });
     await merge("invoices/" + invId, { receiptSentAt: new Date().toISOString() });
   } catch (e) { console.error("receipt failed", (e as Error)?.message || e); }
 }
@@ -97,7 +112,9 @@ async function findOrMakeClient(cust: Rec) {
     if (hits[0]) return hits[0].id as string;
   }
   if (!email && !name) return "";
-  const cid = "c-" + crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+  // Same email → same new record id, so two Square notices arriving together can't make two clients.
+  const cid = email ? "c-" + Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email)))).slice(0, 4).map((b) => b.toString(16).padStart(2, "0")).join("") : "c-" + crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+  if (email && (await get("clients/" + cid))) return cid;
   await save("clients/" + cid, { name: name || email, email, createdAt: new Date().toISOString(), source: "square", intake: {}, qest: { fullName: name, email, phone: cust.phone_number || "" } });
   return cid;
 }
@@ -156,6 +173,9 @@ Deno.serve(async (req) => {
     if (!cust.given_name && p.shipping_address?.first_name) { cust.given_name = p.shipping_address.first_name; cust.family_name = p.shipping_address.last_name; }
     const order = p.order_id ? (await sq("orders/" + p.order_id))?.order || {} : {};
     const day = ny(p.created_at || new Date().toISOString()).date;
+    // Website payments (WooCommerce Square plugin): woo-order records the client and invoice, so add nothing here.
+    if (/woo/i.test(String(order.source?.name || "") + " " + String(p.note || "") + " " + String(order.reference_id || "")))
+      return Response.json({ ok: true, skipped: "website order" });
     const cid = await findOrMakeClient(cust);
     const { data: invRows } = await db.from("docs").select("id,data").eq("parent", "invoices");
     const invs = (invRows || []).map((r: Rec) => ({ id: r.id as string, v: r.data as Rec }));
@@ -188,3 +208,4 @@ Deno.serve(async (req) => {
   }
   return Response.json({ ok: true, skipped: type });
 });
+

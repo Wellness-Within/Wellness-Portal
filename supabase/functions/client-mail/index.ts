@@ -42,10 +42,12 @@ async function who(cid: string) {
   const greet = hRec ? String(nameOf(hRec.data)).trim().split(/\s+/)[0] : "";
   return { rec, to: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) ? to : "", first, named: fam && holder !== cid && !!first, greet, pick: fam };
 }
+// Email history on the client record: the newest 20 keep the wording that was sent, older ones keep date and subject.
+const keepText = (log: Rec[]) => log.slice(0, 50).map((e, i) => { if (i < 20) return e; const { text: _t, ...rest } = e; return rest; });
 async function send(cid: string, rec: Rec, to: string, subject: string, text: string, kind: string) {
   await mail.sendMail({ from: `"Dawn Spain, Wellness From Within" <${Deno.env.get("SMTP_USER")}>`, replyTo: REPLY_TO, to, subject, text });
   const now = new Date().toISOString();
-  const log = [{ at: now, subject, kind }, ...(rec.emailLog || [])].slice(0, 50);
+  const log = keepText([{ at: now, subject, kind, to, text: text.slice(0, 6000) }, ...(rec.emailLog || [])]);
   await merge("clients/" + cid, { emailLog: log });
   return now;
 }
@@ -207,7 +209,7 @@ Deno.serve(async (req) => {
           const rec = (await get("clients/" + y.id)) || y.c;
           const all = { ...(rec.reminders || {}) }; all[y.nv] = { ...(all[y.nv] || {}), [y.kind]: at };
           const patch: Rec = { reminders: all };
-          if (y.id !== x.id) patch.emailLog = [{ at, subject, kind: y.kind }, ...(rec.emailLog || [])].slice(0, 50);
+          if (y.id !== x.id) patch.emailLog = keepText([{ at, subject, kind: y.kind, to: x.to, text: text.slice(0, 6000) }, ...(rec.emailLog || [])]);
           await merge("clients/" + y.id, patch); sent++;
         }
       } catch (e) { console.error("reminder failed", x.id, (e as Error)?.message); }

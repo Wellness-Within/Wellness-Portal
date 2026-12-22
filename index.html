@@ -756,7 +756,7 @@ function notifyMail(id, kind){
     ? `${hi}\n\n${whose} Qest4 scan and Wellness Summary reports are complete, and I've added them to your client portal. You can view all of your reports there anytime, under \u201cMy reports.\u201d\n\n${signin}\n\nTake your time reading through them. If anything raises a question or you'd like to talk it over, I'm always happy to hear from you.\n\nThank you for trusting me with your wellness journey.\n\n${sign}`
     : `${hi}\n\n${whose} treatment plan is ready, and I've added it to your client portal. You'll find it under \u201cMy treatment plans,\u201d along with how often to take each remedy and for how long. You can come back to it anytime.\n\n${signin}\n\nIf anything is unclear, or you notice changes you'd like to share as you go, please reach out. I'm here to support you every step of the way.\n\nThank you for trusting me with your wellness journey.\n\n${sign}`;
   location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  logEmail(id, subject, kind==="files" ? "filesYou" : "planYou");
+  logEmail(id, subject, kind==="files" ? "filesYou" : "planYou", body);
 }
 /* ---------- scan reminders (Dawn sends with one click from her Mail app) ---------- */
 const dayDiff = (a, b) => Math.round((new Date(a+"T12:00:00") - new Date(b+"T12:00:00")) / 864e5);
@@ -870,13 +870,13 @@ function scanMail(id, kind, nv0){
       const whenL=new Date(nv+"T12:00:00").toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"});
       const { subject, text } = reminderGroup({kind, people:grp.map(x=>({first:clientFirst(x), holder:famRole(x).holder, formIn:scanFormIn(S.clients[x], nv), zoom:!!S.clients[x].zoomClient})), greet:fr.holderFirst||"", to, whenLong:whenL, bottle, link:"https://portal.dawnspain.com/#nextscan", phone:PRACTICE.phone, sign, bookUrl:"https://book.squareup.com/appointments/288jsx6xinmood/location/LX8779MFYATPH/services/D4EUQUWUAHGGDLNDBUHSQOWO"});
       location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
-      grp.forEach(x=>logEmail(x, subject, kind)); sibs.forEach(x=>markReminder(x, kind, nv)); return true; } }
+      grp.forEach(x=>logEmail(x, subject, kind, text)); sibs.forEach(x=>markReminder(x, kind, nv)); return true; } }
   const whenLong = nv ? new Date(nv+"T12:00:00").toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"}) : "";
   const bk=upcomingAppts(c).find(a=>a.type==="consult"||a.type==="qfu");
   const { subject, text: body } = reminderText({kind, first:named?first:(first&&first!=="Unnamed"?first:""), named, to, whenLong, bottle, formIn:scanFormIn(c, nv), link:"https://portal.dawnspain.com/#nextscan", phone:PRACTICE.phone, sign,
     zoom:!!c.zoomClient, greet:fr.holderFirst||"", pick:fr.fam, booked: bk ? apptWhen(bk, true) : "", bookUrl:"https://book.squareup.com/appointments/288jsx6xinmood/location/LX8779MFYATPH/services/D4EUQUWUAHGGDLNDBUHSQOWO"});
   location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  logEmail(id, subject, kind);
+  logEmail(id, subject, kind, body);
   return true;
 }
 /* ---------- side menu icons (stroke icons, like the mock-up) ---------- */
@@ -975,8 +975,9 @@ async function sendMsg(cid, from, body){
   return true;
 }
 /* ---------- email from the portal: a log on the client record of emails started here ---------- */
-async function logEmail(id, subject, kind){
-  try{ const c=S.clients?.[id]||{}; const log=[{at:new Date().toISOString(), subject:String(subject||"").slice(0,200), kind}, ...(c.emailLog||[])].slice(0,50);
+async function logEmail(id, subject, kind, text){
+  try{ const c=S.clients?.[id]||{}; const log=[{at:new Date().toISOString(), subject:String(subject||"").slice(0,200), kind, to:clientEmail(id), text:String(text||"").slice(0,6000)}, ...(c.emailLog||[])].slice(0,50)
+      .map((e,i)=>{ if(i<20) return e; const {text:_t, ...rest}=e; return rest; });   // newest 20 keep the wording; older ones keep date and subject
     await S.db.doc("clients/"+id).update({emailLog:log}); }catch(e){ console.warn(e); }
 }
 const EMAIL_KINDS = {email:"Email", template:"Template", files:"Reports ready (automatic)", plan:"Plan ready (automatic)", filesYou:"Reports ready (you, via Mail)", planYou:"Plan ready (you, via Mail)", week:"Scan reminder (week before)", hweek:"Homeopathy follow-up reminder (week before)", hday:"Homeopathy follow-up reminder (on the day)", day:"Scan reminder (treatment finished)", msg:"New-message heads-up", followup:"Follow-up form request", invoice:"Invoice", receipt:"Receipt", welcome:"Website order welcome (automatic)", auto:"New-message email (automatic)"};
@@ -1125,8 +1126,10 @@ function composePanel(id){
 function emailHistory(id){
   const log=(S.clients[id]||{}).emailLog||[];
   return `<div class="formsec stack"><h3>Emails from the portal</h3>
-    ${log.length?`<div class="stack" style="gap:4px">${log.map(e=>`<div class="row small" style="gap:8px"><span class="muted" style="min-width:150px">${esc(fmtWhen(e.at))}</span><span class="grow">${esc(e.subject||"(no subject)")}</span><span class="chip">${esc(EMAIL_KINDS[e.kind]||"Email")}</span></div>`).join("")}</div>
-      <p class="small muted">Ones marked automatic were sent by the portal. Ones marked “via Mail” were opened in your Mail app, so they only went out if you pressed Send there.</p>`
+    ${log.length?`<div class="stack" style="gap:4px">${log.map(e=>{ const line=`<span class="muted" style="min-width:150px">${esc(fmtWhen(e.at))}</span><span class="grow">${esc(e.subject||"(no subject)")}</span><span class="chip">${esc(EMAIL_KINDS[e.kind]||"Email")}</span>`;
+        return e.text ? `<details class="small"><summary style="cursor:pointer"><span class="row" style="gap:8px;display:inline-flex;width:calc(100% - 24px);vertical-align:middle">${line}</span></summary><div style="margin:8px 0 12px;padding:12px 14px;border:1px solid var(--line);border-radius:8px">${e.to?`<div class="muted" style="margin-bottom:8px">To ${esc(e.to)}</div>`:""}<div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(e.text)}</div></div></details>`
+          : `<div class="row small" style="gap:8px;padding-left:16px">${line}</div>`; }).join("")}</div>
+      <p class="small muted">Click an email to read what it said. The wording is kept for the newest 20, starting December 22, 2026; earlier ones show the date and subject only. Ones marked automatic were sent by the portal. Ones marked “via Mail” were opened in your Mail app, so they only went out if you pressed Send there.</p>`
     :`<p class="small muted">None yet. Emails you start from the portal (reminders, “plan ready”, and the Email button) are listed here.</p>`}</div>`;
 }
 function renderInbox(){
@@ -1243,7 +1246,7 @@ function msgHeadsUp(id){
   const hi = `Hi ${greetName(id)},`;
   const subject = "You have a new message from Dawn";
   const body = `${hi}\n\nI've sent ${fam&&first?`a message about ${first}`:"you a message"} in your client portal. To read it, go to https://portal.dawnspain.com/#messages, sign in with this email address (${to}), and open Messages.${fam&&first?` Then choose ${first} at the top.`:""}\n\n${emailSign()}`;
-  openMail(to, subject, body); logEmail(id, subject, "msg"); return true;
+  openMail(to, subject, body); logEmail(id, subject, "msg", body); return true;
 }
 function clientName(id){
   const c = S.clients[id] || {};
@@ -1488,13 +1491,13 @@ async function invEmail(cid, v, invId){
   if(pay.payLink && invId && m.bal>0){ const url=await squarePayLink(invId); if(url) pay={...pay, payLink:url}; }
   const { subject, html } = invMailParts(cid, v, pay), text=invMailText(cid, v, pay);
   const r=await mailPreview(to, subject, html, text); if(!r) return false;
-  logEmail(cid, subject, "invoice"); if(r==="sent") toast(`Invoice emailed to ${to}`); return r;
+  logEmail(cid, subject, "invoice", text); if(r==="sent") toast(`Invoice emailed to ${to}`); return r;
 }
 async function receiptEmail(cid, v, p){
   const to=clientEmail(cid); if(!to){ toast("This client has no email address on file"); return false; }
   const { subject, html, text } = rcptMailParts(cid, v, p);
   const r=await mailPreview(to, subject, html, text); if(!r) return false;
-  logEmail(cid, subject, "receipt"); if(r==="sent") toast(`Receipt emailed to ${to}`); return r;
+  logEmail(cid, subject, "receipt", text); if(r==="sent") toast(`Receipt emailed to ${to}`); return r;
 }
 /* practitioner: data */
 const invsOf = cid => Object.entries(S.inv||{}).map(([id,v])=>({id,...v})).filter(v=>v.clientId===cid).sort((a,b)=>(b.date||"").localeCompare(a.date||"") || (b.number||0)-(a.number||0));
@@ -3227,7 +3230,7 @@ function bindClients(){
       else if(act==="cmstart"){ S.compose={id:S.sel, tpl:"", subject:"", body:`${fillTemplate("Hi {first}", S.sel)},\n\n\n\n${emailSign()}`}; renderClients(); $("#cm-subj")?.focus(); }
       else if(act==="cmcancel"){ S.compose=null; renderClients(); }
       else if(act==="cmopen"){ const subj=$("#cm-subj").value.trim(), body=$("#cm-body").value; if(!subj){ toast("Add a subject first"); return; } const id=S.sel, kind=S.compose?.tpl==="_fu" ? "followup" : S.compose?.tpl ? "template" : "email";
-        openMail(clientEmail(id), subj, body); S.compose=null; await logEmail(id, subj, kind); renderClients(); toast("Opened in Mail. Noted in this client's email history."); }
+        openMail(clientEmail(id), subj, body); S.compose=null; await logEmail(id, subj, kind, body); renderClients(); toast("Opened in Mail. Noted in this client's email history."); }
       else if(act==="invask"){ S.invAsk=true; renderClients(); }
       else if(act==="invcancel"){ S.invAsk=false; renderClients(); }
       else if(act==="invsend"){ const ids=inviteList(Object.keys(S.clients).filter(id=>!isFamilyShell(id) && (CLIENT_FILTERS[S.cf||"all"]||CLIENT_FILTERS.all)[1](S.clients[id], id) && (!S.clientFilter || clientName(id).toLowerCase().includes(S.clientFilter.toLowerCase()))));
