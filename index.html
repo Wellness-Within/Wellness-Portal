@@ -801,8 +801,12 @@ function famRole(id){
   if(people.length<2) return {fam:false, holder:true, holderFirst:clientFirst(id)};
   let h=people.find(x=>S.clients[x]?.accountHolder) || (people.includes(base)&&!base.startsWith("c-")?base:null);
   if(!h){ const local=to.split("@")[0].replace(/[^a-z]/g,""); const m=people.map(x=>({x, f:String(clientFirst(x)||"").toLowerCase().replace(/[^a-z]/g,"")})).filter(o=>o.f.length>=3 && local.includes(o.f)).sort((a,b)=>b.f.length-a.f.length)[0]; h=m?m.x:null; }
+  if(!h){ const own=people.filter(x=>S.clients[x]?.source!=="portal-family"); if(own.length===1) h=own[0]; }   // family members added from the portal carry source "portal-family"; the one who didn't is the account holder
   return {fam:true, holder:h===id, holderFirst:h?clientFirst(h):""};
 }
+/* Who a message says hello to (the parent, for a family member under their sign-in), and whose care it is about ("" when it's their own) */
+function greetName(id){ const fr=famRole(id), f=fr.fam && !fr.holder ? fr.holderFirst : clientFirst(id); return f && f!=="Unnamed" ? f : "there"; }
+function aboutName(id){ const fr=famRole(id), f=clientFirst(id); return fr.fam && !fr.holder && f && f!=="Unnamed" ? f : ""; }
 function reminderZoom(o, nm, hi){
   const dr = o.bottle ? `${o.bottle} treatment` : "treatment";
   const subject = o.kind==="week" ? (o.named?`${nm}'s next scan and consult are coming up`:"Your next scan and consult are coming up")
@@ -979,7 +983,7 @@ const EMAIL_KINDS = {email:"Email", template:"Template", files:"Reports ready (a
 function emailSign(){ return `With warmth,\n\n${PRACTICE.name}\nWellness From Within\nA Roaring Fork Homeopathy Associate\n${PRACTICE.phone}\n${PRACTICE.site}`; }
 function fillTemplate(t, id){
   const c=S.clients[id]||{}, first=clientFirst(id);
-  return String(t||"").replace(/\{first\}/gi, first && first!=="Unnamed" ? first : "there").replace(/\{name\}/gi, clientName(id))
+  return String(t||"").replace(/\b(Hi|Hello|Hey|Dear)(\s+)\{first\}/gi, (m,h,sp)=>h+sp+greetName(id)).replace(/\{first\}/gi, first && first!=="Unnamed" ? first : "there").replace(/\{name\}/gi, clientName(id))
     .replace(/\{nextScan\}/gi, (()=>{ const sc=upcomingAppts(c).find(x=>x.type==="scan"); return sc ? apptWhen(sc,true) : c.nextVisit ? fmtDate(c.nextVisit) : "your next scan"; })()).replace(/\{portal\}/gi, "https://portal.dawnspain.com").replace(/\{followup\}/gi, "https://portal.dawnspain.com/#followup").replace(/\{appointment\}/gi, (()=>{ const a=nextFollowAppt(c); return a ? apptWhen(a) : "[date and time]"; })()).replace(/\{signature\}/gi, emailSign());
 }
 /* automatic portal welcome for brand-new clients (runs while Dawn has the portal open) */
@@ -1065,30 +1069,30 @@ async function sendBooked(key, type, date){
   const to=group.find(g=>famRole(g.id).holder)?.id || group[0].id, a=group[0].a;
   let body;
   if(type==="scan") body=scanScheduledMsg(to, a, group, true);
-  else { const first=clientFirst(to), when=apptWhen(a,true), zoom=isZoom(a);
-    body=[`Hi ${first && first!=="Unnamed" ? first : "there"},`, "", `You're booked for a ${APPT_TYPES[type]||"session"} on ${when}.`, "", zoom?"We'll meet on Zoom. You'll find a Join Zoom button on your Home page in the portal when it's time.":a.how?`We'll connect by ${a.how.toLowerCase()}.`:"", ...(a.note?[a.note,""]:[]), "If you need to change the time, just reply here."].filter((x,i,arr)=>x!==""||arr[i-1]!=="").join("\n"); }
+  else { const about=aboutName(to), when=apptWhen(a,true), zoom=isZoom(a);
+    body=[`Hi ${greetName(to)},`, "", `${about?`${about} is`:"You're"} booked for a ${APPT_TYPES[type]||"session"} on ${when}.`, "", zoom?"We'll meet on Zoom. You'll find a Join Zoom button on your Home page in the portal when it's time.":a.how?`We'll connect by ${a.how.toLowerCase()}.`:"", ...(a.note?[a.note,""]:[]), "If you need to change the time, just reply here."].filter((x,i,arr)=>x!==""||arr[i-1]!=="").join("\n"); }
   if(await sendMsg(to, "dawn", body)) toast(`${clientFirst(to)||"The client"} has been emailed about ${group.length>1?"their appointments":"the appointment"}`);
 }
 window.addEventListener("beforeunload", e=>{ if(Object.keys(S.bookedQ||{}).length){ e.preventDefault(); e.returnValue=""; } });
 /* built-in message: intake received, scan scheduled (fills from the next scan appointment) */
 function scanScheduledMsg(id, appt, group, withNotes){
-  const c=S.clients[id]||{}, fr=famRole(id), first=(group&&group.length>1&&fr.fam&&!fr.holder&&fr.holderFirst)?fr.holderFirst:clientFirst(id), hi=`Hi ${first && first!=="Unnamed" ? first : "there"},`;
+  const c=S.clients[id]||{}, who=group&&group.length>1?"":aboutName(id), whose=who?`${who}'s`:"your", the=who?"the":"your", hi=`Hi ${greetName(id)},`;
   const a=appt||upcomingAppts(c).find(x=>x.type==="scan"), d=a?apptDelivery(a):"", q=c.qest||{};
   const names=(group||[]).map(g=>clientFirst(g.id)).filter(n=>n&&n!=="Unnamed"), list=x=>x.length<2?x.join(""):x.slice(0,-1).join(", ")+" and "+x[x.length-1];
   const notes=[...new Set((group&&group.length?group.map(g=>g.a.note):[a?.note]).filter(Boolean))];
   const sentForm=(group&&group.length?group.map(g=>S.clients[g.id]||{}):[c]).some(x=>Date.now()-Date.parse(x.qestSubmittedAt||0) < 30*864e5);
   const rx=/pellet/i.test(q.rxForm||"")?"pellets":/liquid/i.test(q.rxForm||"")?"liquid drops":"";
-  const L=[hi, "", `${sentForm ? (names.length>1?"Thank you for sending in your forms! ":"Thank you for sending in your form! ") : ""}${names.length>1 ? `I've scheduled Qest4 scans for ${list(names)} on ${a?apptWhen(a,true):"[date]"}.` : `I've scheduled your Qest4 scan for ${a?apptWhen(a,true):"[date]"}.`}`, ""];
+  const L=[hi, "", `${sentForm ? (names.length>1?"Thank you for sending in your forms! ":`Thank you for sending in ${whose} form! `) : ""}${names.length>1 ? `I've scheduled Qest4 scans for ${list(names)} on ${a?apptWhen(a,true):"[date]"}.` : `I've scheduled ${whose} Qest4 scan for ${a?apptWhen(a,true):"[date]"}.`}`, ""];
   if(withNotes) notes.forEach(n=>L.push(n, ""));
   if(a && isZoom(a)) L.push("We'll have our Zoom consult then too. You'll find a Join Zoom button on your Home page in the portal when it's time.", "");
-  if(d==="ship") L.push(`I'll ship your treatment${rx?` (${rx})`:""} to you after your scan, to the address on your form. If anything has changed, just let me know.`, "");
+  if(d==="ship") L.push(`I'll ship ${whose} treatment${rx?` (${rx})`:""} to you after ${the} scan, to the address on ${the} form. If anything has changed, just let me know.`, "");
   else if(d==="imprint" && (()=>{ const ppl=(group&&group.length?group.map(g=>S.clients[g.id]||{}):[c]), has=x=>!!(x.qest||{}).imprintPic && Date.now()-Date.parse(x.qestSubmittedAt||x.qestUpdatedAt||0) < 30*864e5, n=ppl.filter(has).length;
       if(!n) return false;
-      L.push(n===ppl.length ? `Thank you for sending ${ppl.length>1?"pictures of your remote imprint mediums":"the picture of your remote imprint medium"} with your form. Please leave ${ppl.length>1?"them":"it"} right where ${ppl.length>1?"they are":"it is"} until I let you know your remote imprint is done.`
+      L.push(n===ppl.length ? `Thank you for sending ${ppl.length>1?"pictures of your remote imprint mediums":`the picture of ${whose} remote imprint medium`} with ${the} form. Please leave ${ppl.length>1?"them":"it"} right where ${ppl.length>1?"they are":"it is"} until I let you know ${the} remote imprint is done.`
         : `Thank you for the remote imprint medium picture${n>1?"s":""} you've sent. For anyone who hasn't sent one yet, please prepare your imprint medium and send me a picture before your scan day.`, ""); return true; })());
-  else if(d==="imprint") L.push(`For your remote imprint, please prepare your ${rx==="pellets"?"jar of blank pellets":rx==="liquid drops"?"2 oz bottle (alcohol and water)":"2 oz bottle or jar of blank pellets"} and send me a picture before your scan day.`, "");
+  else if(d==="imprint") L.push(`For ${whose} remote imprint, please prepare ${who?"a":"your"} ${rx==="pellets"?"jar of blank pellets":rx==="liquid drops"?"2 oz bottle (alcohol and water)":"2 oz bottle or jar of blank pellets"} and send me a picture before ${the} scan day.`, "");
   if(d==="none") L.push("This is a scan with reports only, with no balancing treatment afterward.", "");
-  L.push(d==="none" ? "After your scan, your reports will be waiting for you here in the portal, and I'll let you know as soon as they're ready." : "After your scan, your reports and treatment plan will be waiting for you here in the portal, and I'll let you know as soon as they're ready.", "", "If you have any questions before then, just reply here.");
+  L.push(d==="none" ? `After ${whose} scan, ${the} reports will be waiting for you here in the portal, and I'll let you know as soon as they're ready.` : `After ${whose} scan, ${the} reports and treatment plan will be waiting for you here in the portal, and I'll let you know as soon as they're ready.`, "", "If you have any questions before then, just reply here.");
   return L.join("\n");
 }
 function nextFollowAppt(c){ const ups=upcomingAppts(c); return ups.find(a=>a.type==="consult") || ups[0] || null; }
@@ -1236,7 +1240,7 @@ function messagesPane(id){
 function msgHeadsUp(id){
   const to=clientEmail(id); if(!to){ toast("This client has no email address on file"); return false; }
   const first=clientFirst(id), fam=id.includes("~") || Object.keys(S.clients).filter(x=>clientEmail(x).trim().toLowerCase()===to.trim().toLowerCase()).length>1;
-  const hi = fam ? "Hi there," : `Hi ${first && first!=="Unnamed"?first:"there"},`;
+  const hi = `Hi ${greetName(id)},`;
   const subject = "You have a new message from Dawn";
   const body = `${hi}\n\nI've sent ${fam&&first?`a message about ${first}`:"you a message"} in your client portal. To read it, go to https://portal.dawnspain.com/#messages, sign in with this email address (${to}), and open Messages.${fam&&first?` Then choose ${first} at the top.`:""}\n\n${emailSign()}`;
   openMail(to, subject, body); logEmail(id, subject, "msg"); return true;
@@ -1423,11 +1427,11 @@ function mailPay(pay, no, bal){
   return o.join("");
 }
 function invMailParts(cid, v, pay){
-  const first=clientFirst(cid), m=invMath(v), A="#087C9C";
+  const first=greetName(cid), m=invMath(v), A="#087C9C";
   const meta=(l,x)=>x?`<td style="padding:0 18px 0 0;font-size:12px;color:#777">${l}<div style="font-size:14px;color:#2b2b2b">${esc(fmtDate(x))}</div></td>`:"";
   const html=mailShell(`<tr><td style="padding:22px 28px 6px">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="font-size:15px">Hi ${esc(first&&first!=="Unnamed"?first:"there")},</td><td style="text-align:right;font-size:12px;color:#777">Invoice<div style="font-size:20px;color:${A};font-weight:bold">#${esc(v.number||"")}</div></td></tr></table>
-    <p style="font-size:14px;line-height:1.6;margin:10px 0 16px">Here is your invoice${v.serviceDate?` for your session on ${esc(fmtDate(v.serviceDate))}`:""}. Thank you for letting me be part of your wellness journey.</p>
+    <p style="font-size:14px;line-height:1.6;margin:10px 0 16px">Here is your invoice${v.serviceDate?` for ${esc(aboutName(cid)?aboutName(cid)+"'s":"your")} session on ${esc(fmtDate(v.serviceDate))}`:""}. Thank you for letting me be part of your wellness journey.</p>
     <table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:10px"><tr>${meta("Invoice date",v.date)}${meta("Service date",v.serviceDate)}${m.bal>0?meta("Due",v.due):""}</tr></table>
     ${mailItems(v)}
     ${v.note?`<p style="font-size:14px;line-height:1.6;margin:14px 0 0">${esc(v.note).replace(/\n/g,"<br>")}</p>`:""}
@@ -1437,12 +1441,12 @@ function invMailParts(cid, v, pay){
   return { subject:`Invoice #${v.number} from Wellness From Within`, html };
 }
 function invMailText(cid, v, pay){
-  const first=clientFirst(cid), m=invMath(v);
+  const first=greetName(cid), m=invMath(v);
   const lines=(v.items||[]).map(i=>`- ${i.desc||BILL_KINDS[i.kind]||"Item"}${i.for?` (for ${i.for})`:""}${(+i.qty||1)>1&&i.kind!=="discount"?` (${i.qty} x ${money(i.price)})`:""}: ${i.credit?"prepaid session":money(lineAmt(i))}`).join("\n");
   return `Hi ${first&&first!=="Unnamed"?first:"there"},\n\nHere is your invoice #${v.number}, dated ${fmtDate(v.date)}${v.serviceDate?`, for services on ${fmtDate(v.serviceDate)}`:""}.\n\n${lines}\n${m.disc?`${v.discount?.label||"Discount"}: -${money(m.disc)}\n`:""}Total: ${money(m.total)}\n${m.paid?`Paid so far: ${money(m.paid)}\n`:""}Balance due: ${money(m.bal)}${v.due?` by ${fmtDate(v.due)}`:""}\n\n${v.note?v.note+"\n\n":""}${payLines(pay, v.number)}\n\nYou can also see this invoice in your client portal under Billing:\nhttps://portal.dawnspain.com/#billing\n\nThank you!\n\n${emailSign()}`;
 }
 function rcptMailParts(cid, v, p){
-  const first=clientFirst(cid), m=invMath(v), A="#087C9C";
+  const first=greetName(cid), m=invMath(v), A="#087C9C";
   const html=mailShell(`<tr><td style="padding:22px 28px 6px">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="font-size:15px">Hi ${esc(first&&first!=="Unnamed"?first:"there")},</td><td style="text-align:right;font-size:12px;color:#777">Receipt<div style="font-size:20px;color:${A};font-weight:bold">#${esc(v.number||"")}</div></td></tr></table>
     <p style="font-size:14px;line-height:1.6;margin:10px 0 16px">Thank you! I received your payment of <b>${esc(money(p.amount))}</b> on ${esc(fmtDate(p.date))}${p.method?` by ${esc(p.method)}`:""}.</p>
@@ -1495,7 +1499,7 @@ async function receiptEmail(cid, v, p){
 /* practitioner: data */
 const invsOf = cid => Object.entries(S.inv||{}).map(([id,v])=>({id,...v})).filter(v=>v.clientId===cid).sort((a,b)=>(b.date||"").localeCompare(a.date||"") || (b.number||0)-(a.number||0));
 function clientBalance(cid){ return r2(invsOf(cid).filter(invOpen).reduce((t,v)=>t+invMath(v).bal,0)); }
-function famPeople(cid){ const base=cid.split("~")[0], to=(clientEmail(cid)||"").trim().toLowerCase();
+function famNames(cid){ const base=cid.split("~")[0], to=(clientEmail(cid)||"").trim().toLowerCase();
   return [...new Set(Object.keys(S.clients).filter(x=>!isFamilyShell(x) && (x===base||x.startsWith(base+"~")||(to && (clientEmail(x)||"").trim().toLowerCase()===to))).map(x=>clientName(x)).filter(Boolean))]; }
 function blankInvoice(cid, appt){
   const d=today(), due=new Date(d+"T12:00:00"); due.setDate(due.getDate()+DUE_DAYS);
@@ -1521,7 +1525,7 @@ function blankInvoice(cid, appt){
   }
   if(!v.items.length) v.items.push({kind:"other", desc:"", qty:1, price:0});
   if(appt) v.serviceDate=appt.date;
-  if(famPeople(cid).length>1) v.items.forEach(i=>{ if(!i.for) i.for=clientName(cid); });
+  if(famNames(cid).length>1) v.items.forEach(i=>{ if(!i.for) i.for=clientName(cid); });
   return v;
 }
 /* practitioner: client's Billing subtab */
@@ -1586,7 +1590,7 @@ function invEditor(id, ed, pp){
     <div class="scan-grid" style="--cols:3"><label class="field"><span>Invoice date</span><input id="iv-date" type="date" value="${esc(v.date||today())}"></label>
       <label class="field"><span>Service date</span><input id="iv-svc" type="date" value="${esc(v.serviceDate||"")}"></label>
       <label class="field"><span>Due</span><input id="iv-due" type="date" value="${esc(v.due||"")}"></label></div>
-    <datalist id="iv-people">${famPeople(id).map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
+    <datalist id="iv-people">${famNames(id).map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
     <div class="stack" style="gap:6px"><span class="small muted">Items${pp.left>0?` · ${pp.left} prepaid session${pp.left===1?"":"s"} left: tick Prepaid to use one`:""}</span>${v.items.map(line).join("")}
       <div class="row" style="gap:6px"><button type="button" class="small" data-act="liadd">Add line</button><button type="button" class="small" data-act="liadddisc">Add discount line</button></div></div>
     <div class="grid2"><label class="field"><span>Discount (optional)</span><input id="iv-dlabel" placeholder="e.g. Family discount" value="${esc(v.discount?.label||"")}"></label>
@@ -3166,7 +3170,7 @@ function bindClients(){
     else if(mt.value){ const t=(S.settings.emailTemplates||[]).find(x=>x.id===mt.value); body=t?fillTemplate(t.body, id):""; }
     if(!mt.value) return; mb.value=body.slice(0,MSG_MAX); S.msgDraft={...(S.msgDraft||{}), [id]:mb.value}; mb.focus(); mb.setSelectionRange(0,0); mb.scrollTop=0; };
   const tp = $("#cm-tpl"); if(tp) tp.onchange = () => { if(tp.value==="_fu"){ S.compose=followupMail(S.sel); renderClients(); return; } if(tp.value==="_welcome"){ S.compose={...S.compose, tpl:"_welcome", subject:"Your Wellness From Within client portal", body:welcomeMsg(S.sel, true)}; renderClients(); return; } const t=(S.settings.emailTemplates||[]).find(x=>x.id===tp.value); S.compose = {...S.compose, tpl:tp.value,
-      subject: t ? fillTemplate(t.subject, S.sel) : S.compose.subject, body: t ? fillTemplate(t.body, S.sel) : `Hi ${fillTemplate("{first}", S.sel)},\n\n\n\n${emailSign()}`}; renderClients(); };
+      subject: t ? fillTemplate(t.subject, S.sel) : S.compose.subject, body: t ? fillTemplate(t.body, S.sel) : `${fillTemplate("Hi {first}", S.sel)},\n\n\n\n${emailSign()}`}; renderClients(); };
   const cf = $("#clientFilter"); if(cf) cf.oninput = () => { S.clientFilter = cf.value; const pos=cf.selectionStart; renderClients(); const n=$("#clientFilter"); n.focus(); n.setSelectionRange(pos,pos); };
   app.querySelectorAll("[data-bf]").forEach(inp => inp.addEventListener("input", () => { if(S.editPlan && !S.editPlan.dirty){ S.editPlan.dirty=true; } if(inp.dataset.bf==="freq"){ const s=inp.parentElement.querySelector("small"); if(s) s.textContent=plainFreq(inp.value);} }));
   app.querySelectorAll("[data-formsel]").forEach(sel => sel.onchange = () => {
@@ -3194,8 +3198,8 @@ function bindClients(){
     const ae = e.target.closest("[data-apptedit]"); if(ae){ const a=apptsOf(S.clients[S.sel]).find(x=>x.id===ae.dataset.apptedit); if(a){ S.apptEdit={cid:S.sel, isNew:false, a:{...a}}; renderClients(); } return; }
     const at = e.target.closest("[data-apptrack]"); if(at){ const id=S.sel, list=apptsOf(S.clients[id]); const a=list.find(x=>x.id===at.dataset.apptrack); const v=($("#trk-"+CSS.escape(at.dataset.apptrack))?.value||"").trim().replace(/\s+/g,"");
       if(!a) return; if(!v){ toast("Type the tracking number first"); return; } const first=!a.tracking; a.tracking=v; at.disabled=true; await saveAppts(id, list);
-      if(autoOn("shipTrack") && S.settings.autoEmail && clientEmail(id)){ const fn=clientFirst(id);
-        await sendMsg(id, "dawn", [`Hi ${fn && fn!=="Unnamed" ? fn : "there"},`, "", first?"Your balancing treatment is on its way!":"Here's the updated tracking number for your balancing treatment.", "", `Tracking number: ${v}`, `Track it here: ${trackUrl(v)}`, "", "Let me know when it arrives, or if you have any questions."].join("\n"));
+      if(autoOn("shipTrack") && S.settings.autoEmail && clientEmail(id)){ const about=aboutName(id), whose=about?`${about}'s`:"Your";
+        await sendMsg(id, "dawn", [`Hi ${greetName(id)},`, "", first?`${whose} balancing treatment is on its way!`:`Here's the updated tracking number for ${about?whose:"your"} balancing treatment.`, "", `Tracking number: ${v}`, `Track it here: ${trackUrl(v)}`, "", "Let me know when it arrives, or if you have any questions."].join("\n"));
         toast("Tracking saved, and they've been emailed it"); } else toast("Tracking number saved"); return; }
     const as = e.target.closest("[data-apptship]"); if(as){ const list=apptsOf(S.clients[S.sel]); const a=list.find(x=>x.id===as.dataset.apptship); if(a){ if(as.dataset.undo) delete a.shippedAt; else a.shippedAt=today(); await saveAppts(S.sel, list); toast(as.dataset.undo?"Marked not shipped":"Marked as shipped"); } return; }
     const ai = e.target.closest("[data-apptics]"); if(ai){ const a=apptsOf(S.clients[S.sel]).find(x=>x.id===ai.dataset.apptics); if(a) apptIcs(a, clientName(S.sel)); return; }
@@ -3220,7 +3224,7 @@ function bindClients(){
       else if(act==="msgsend"){ const box=$("#msg-box"), id=S.sel; a.disabled=true; if(await sendMsg(id, "dawn", box.value)){ S.msgDraft={...(S.msgDraft||{}), [id]:""}; box.value=""; box.blur(); toast(S.settings.autoEmail?"Sent, and emailed to them.":"Sent. They'll see it next time they sign in."); render(); } a.disabled=false; }
       else if(act==="msgmail"){ msgHeadsUp(S.sel); }
       else if(act==="fumail"){ S.compose=followupMail(S.sel); renderClients(); $("#compose")?.scrollIntoView({behavior:"smooth",block:"start"}); }
-      else if(act==="cmstart"){ S.compose={id:S.sel, tpl:"", subject:"", body:`Hi ${fillTemplate("{first}", S.sel)},\n\n\n\n${emailSign()}`}; renderClients(); $("#cm-subj")?.focus(); }
+      else if(act==="cmstart"){ S.compose={id:S.sel, tpl:"", subject:"", body:`${fillTemplate("Hi {first}", S.sel)},\n\n\n\n${emailSign()}`}; renderClients(); $("#cm-subj")?.focus(); }
       else if(act==="cmcancel"){ S.compose=null; renderClients(); }
       else if(act==="cmopen"){ const subj=$("#cm-subj").value.trim(), body=$("#cm-body").value; if(!subj){ toast("Add a subject first"); return; } const id=S.sel, kind=S.compose?.tpl==="_fu" ? "followup" : S.compose?.tpl ? "template" : "email";
         openMail(clientEmail(id), subj, body); S.compose=null; await logEmail(id, subj, kind); renderClients(); toast("Opened in Mail. Noted in this client's email history."); }

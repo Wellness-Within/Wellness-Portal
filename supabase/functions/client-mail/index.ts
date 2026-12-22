@@ -37,6 +37,7 @@ async function who(cid: string) {
   const fam = people.length > 1;
   let holder = people.find((r: Rec) => r.data?.accountHolder)?.id || (people.some((r: Rec) => r.id === base) ? base : "");
   if (fam && !holder) { const local = String(to).toLowerCase().split("@")[0].replace(/[^a-z]/g, ""); const m = people.map((r: Rec) => ({ id: r.id, f: String(nameOf(r.data)).trim().split(/\s+/)[0].toLowerCase().replace(/[^a-z]/g, "") })).filter((o) => o.f.length >= 3 && local.includes(o.f)).sort((a, b) => b.f.length - a.f.length)[0]; holder = m ? m.id : ""; }
+  if (fam && !holder) { const own = people.filter((r: Rec) => r.data?.source !== "portal-family"); if (own.length === 1) holder = own[0].id; }  // members added from the portal are marked "portal-family"
   const hRec = people.find((r: Rec) => r.id === holder);
   const greet = hRec ? String(nameOf(hRec.data)).trim().split(/\s+/)[0] : "";
   return { rec, to: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) ? to : "", first, named: fam && holder !== cid && !!first, greet, pick: fam };
